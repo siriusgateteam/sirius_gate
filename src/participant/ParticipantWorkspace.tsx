@@ -349,7 +349,7 @@ export function ParticipantWorkspace({
           />
           {task.status === "answered" && (task.family === "balance_seal" || task.family === "game_theory") && (
             <div className="participant-task__completion">
-              <strong role="status">{task.family === "balance_seal" ? "Ответ принят" : "Партия завершена"}</strong>
+              {task.family === "balance_seal" && <strong role="status">Ответ принят</strong>}
               <button type="button" className="toolkit-btn toolkit-btn--primary" disabled={isBusy}
                 onClick={() => void runCommand("/next")}>
                 Следующая задача

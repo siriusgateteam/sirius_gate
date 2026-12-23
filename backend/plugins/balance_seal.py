@@ -61,10 +61,28 @@ RULES = (
     ('(A исключающее или B) исключающее или C', lambda a, b, c: (a != b) != c),
     ('если A, то B, иначе C', lambda a, b, c: (a and b) or (not a and c)),
     ('если A, то не B, иначе C', lambda a, b, c: (a and not b) or (not a and c)),
+    ('A и B и не C', lambda a, b, c: a and b and not c),
+    ('A или B или не C', lambda a, b, c: a or b or not c),
+    ('верны хотя бы два из A, B, C', lambda a, b, c: (a and b) or (a and c) or (b and c)),
+    ('A и (не B или C)', lambda a, b, c: a and (not b or c)),
+    ('A или (не B и не C)', lambda a, b, c: a or (not b and not c)),
+    ('(A или B) и (B исключающее или C)', lambda a, b, c: (a or b) and (b != c)),
+    ('A и (B равно C)', lambda a, b, c: a and b == c),
+    ('A или (B равно C)', lambda a, b, c: a or b == c),
+    ('верен ровно один из A, B, C', lambda a, b, c: int(a) + int(b) + int(c) == 1),
+    ('верны ровно два из A, B, C', lambda a, b, c: int(a) + int(b) + int(c) == 2),
+    ('(A или B) исключающее или (A и C)', lambda a, b, c: (a or b) != (a and c)),
+    ('если A, то B и C, иначе B или C', lambda a, b, c: (b and c) if a else (b or c)),
 )
 
 
-LEVEL_RULES = ((5, 6), (0, 1), (2, 7, 8), (3, 4, 9), (10, 11, 12))
+LEVEL_RULES = (
+    (5, 6, 13, 14),
+    (0, 1, 15),
+    (2, 7, 8, 16, 17),
+    (3, 4, 9, 18, 19, 20, 23),
+    (10, 11, 12, 21, 22, 24),
+)
 FEATURE_ORDERS = tuple(permutations(range(3)))
 
 
@@ -156,8 +174,8 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.5.0',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1', '1.4.0'),
+        version='1.6.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1', '1.4.0', '1.5.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),

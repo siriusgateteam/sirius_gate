@@ -517,25 +517,23 @@
   cursor: pointer;
 }
 
-.toolkit-game-link__dot {
-  fill: #fff;
-  stroke: #704f86;
-  stroke-width: 0.075;
+.toolkit-game-link__target {
+  stroke: transparent;
+  stroke-width: 0.48;
+  pointer-events: stroke;
 }
 
-.toolkit-game-link__plus {
-  fill: none;
-  stroke: #704f86;
-  stroke-width: 0.055;
+.toolkit-game-link__line {
+  stroke: #856b96;
+  stroke-width: 0.12;
   stroke-linecap: round;
   pointer-events: none;
 }
 
-.toolkit-game-link:hover .toolkit-game-link__dot,
-.toolkit-game-link:focus-visible .toolkit-game-link__dot {
-  fill: #f9e4a0;
+.toolkit-game-link:hover .toolkit-game-link__line,
+.toolkit-game-link:focus-visible .toolkit-game-link__line {
   stroke: #49365d;
-  stroke-width: 0.1;
+  stroke-width: 0.2;
 }
 
 .toolkit-game-link[aria-disabled="true"] {

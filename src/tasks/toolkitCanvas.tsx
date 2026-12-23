@@ -227,6 +227,7 @@ export type ToolkitCanvasPublicState = {
   scene: ToolkitSceneDescriptor;
   pluginMeta?: ToolkitPluginMeta;
   balanceCards?: BalanceCardsState;
+  gameWinner?: string;
 };
 
 function parsePrimitive(raw: unknown): ToolkitPrimitive | null {
@@ -606,6 +607,7 @@ function parseToolkitCanvasState(
     },
     pluginMeta,
     balanceCards: pluginMeta?.name === "balance_seal" ? parseBalanceCards(state) : undefined,
+    gameWinner: pluginMeta?.name === "game_theory" ? readString(state, "winner") : undefined,
   };
 }
 
@@ -1244,8 +1246,18 @@ function ToolkitCanvasScene({
                 (label) => gamePoints.find((point) => point.tooltip === label),
               );
               if (endpoints.length !== 2 || !endpoints[0] || !endpoints[1]) return null;
-              const x = (endpoints[0].x + endpoints[1].x) / 2;
-              const y = flipY((endpoints[0].y + endpoints[1].y) / 2);
+              const [first, second] = endpoints;
+              const dx = second.x - first.x;
+              const dy = second.y - first.y;
+              const length = Math.hypot(dx, dy);
+              if (!length) return null;
+              const trim = Math.min(0.47 / length, 0.3);
+              const segment = {
+                x1: first.x + dx * trim,
+                x2: second.x - dx * trim,
+                y1: flipY(first.y + dy * trim),
+                y2: flipY(second.y - dy * trim),
+              };
               const enabled = canAct && !zone.disabled;
               return (
                 <g key={zone.id} className="toolkit-game-link" role="button"
@@ -1263,10 +1275,8 @@ function ToolkitCanvasScene({
                     }
                   }}>
                   <title>{zone.label}</title>
-                  <circle cx={x} cy={y} r={0.52} fill="transparent" />
-                  <circle className="toolkit-game-link__dot" cx={x} cy={y} r={0.26} />
-                  <path className="toolkit-game-link__plus"
-                    d={`M${x - 0.1} ${y}h0.2 M${x} ${y - 0.1}v0.2`} />
+                  <line {...segment} className="toolkit-game-link__target" />
+                  <line {...segment} className="toolkit-game-link__line" />
                 </g>
               );
             })}
@@ -1341,7 +1351,11 @@ function ToolkitCanvasScene({
 
           {isGame && (
             <section className="toolkit-game-moves" aria-label="Ходы">
-              <strong>{scene.dropZones.length ? "Нажмите точку между клетками" : "Партия завершена"}</strong>
+              <strong role="status">
+                {state.gameWinner === "participant" ? "Вы выиграли" :
+                  state.gameWinner === "robot" ? "Вы проиграли" : "Нажмите на сплошную линию"}
+              </strong>
+              {!state.gameWinner && <small>Пунктир — линия недоступна, потому что одна из клеток уже занята или закрыта.</small>}
               {scene.dropZones.length > 0 && (
                 <details>
                   <summary>Список ходов</summary>
@@ -1413,7 +1427,7 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   ),
   commands: ({ state }) => state.scene.commands,
   statement: ({ state }) => ({
-    heading: state.pluginMeta?.title || state.scene.title,
+    heading: state.pluginMeta?.name === "game_theory" ? state.scene.title : state.pluginMeta?.title || state.scene.title,
   }),
   answerGuide: ({ state }) =>
     state.scene.commands.includes("probe") ? (

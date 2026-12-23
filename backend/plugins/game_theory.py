@@ -26,7 +26,7 @@ from sirius_gate_toolkit import (
 )
 
 MODES = (
-    ('greenhouse', 'Ремонт теплицы', 'Закрывайте по две соседние разбитые секции одной панелью.'),
+    ('greenhouse', 'Ремонт плитки', 'Закрывайте по две соседние повреждённые плитки за ход.'),
     ('stations', 'Связь станций', 'Соединяйте свободные станции парами по линиям на схеме.'),
 )
 GRID_SIZES = (
@@ -38,7 +38,7 @@ GRID_SIZES = (
 )
 STATION_COUNTS = ((6, 7, 8), (7, 8, 9), (8, 9, 10), (9, 10, 11), (10, 11, 12))
 
-GUIDE = 'Нажмите точку между двумя свободными клетками. Кто делает последний допустимый ход, побеждает.'
+GUIDE = 'Нажмите на сплошную линию между свободными клетками. По пунктиру ходить нельзя.'
 
 
 def _mask(cells: list[int]) -> int:
@@ -133,8 +133,8 @@ class GameTheoryPlugin(TaskPlugin):
     meta = PluginMeta(
         name='game_theory',
         title='Теория игр',
-        version='1.2.0',
-        readable_versions=('1.0.0', '1.1.0'),
+        version='1.3.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0'),
         author='Sirius Gate Hackathon',
         description='Выберите выигрышный первый ход и доиграйте партию против робота.',
         variants=MODES,
@@ -274,7 +274,7 @@ class GameTheoryPlugin(TaskPlugin):
             for move in playable
         )
         return SceneDescriptor(
-            title=public_state['title'],
+            title=next((title for key, title, _ in MODES if key == public_state['mode']), public_state['title']),
             bounds=SceneBounds(0, 16, 0, base + 6.1),
             primitives=tuple(primitives),
             show_grid=False,
@@ -301,7 +301,7 @@ class GameTheoryPlugin(TaskPlugin):
 
     def get_model_context(self, public_state: State) -> State:
         return {
-            'title': public_state['title'],
+            'title': next((title for key, title, _ in MODES if key == public_state['mode']), public_state['title']),
             'available': [cell['name'] for i, cell in enumerate(public_state['cells'])
                           if public_state['available'] & (1 << i)],
             'legal_moves': [move['label'] for move in _legal(public_state['moves'], public_state['available'])],
