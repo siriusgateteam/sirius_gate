@@ -27,9 +27,11 @@ from sirius_gate_toolkit import (
 
 MODES = (
     ('greenhouse', 'Ремонт теплицы', 'Закрывайте по две соседние разбитые секции одной панелью.'),
-    ('warehouse', 'Сортировка склада', 'Занимайте по три свободные ячейки подряд одним контейнером.'),
     ('stations', 'Связь станций', 'Соединяйте свободные станции парами по линиям на схеме.'),
 )
+GRID_SIZES = ((6, 1), (4, 2), (4, 3), (5, 3), (5, 4))
+STATION_COUNTS = (6, 7, 8, 10, 12)
+
 GUIDE = 'Выберите группу клеток под полем. Кто делает последний допустимый ход, побеждает.'
 
 
@@ -64,14 +66,8 @@ def _moves(groups: list[list[int]], cells: list[State]) -> list[State]:
     ]
 
 
-def _grid(mode: str, difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
-    size = 2 if mode == 'greenhouse' else 3
-    if difficulty == 1:
-        width, height = size * 3, 1
-    elif mode == 'warehouse' and difficulty == 2:
-        width, height = 6, 2
-    else:
-        width, height = (4 + (difficulty >= 4), 2 + (difficulty >= 3))
+def _grid(difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
+    width, height = GRID_SIZES[difficulty - 1]
     cells = [
         {'name': f'{chr(65 + y)}{x + 1}', 'x': round(8 + (x - (width - 1) / 2) * 1.65, 3),
          'y': round(3.1 + ((height - 1) / 2 - y) * 1.35, 3)}
@@ -81,18 +77,13 @@ def _grid(mode: str, difficulty: int, rng: random.Random) -> tuple[list[State], 
         [[y * width + x, y * width + x + 1] for y in range(height) for x in range(width - 1)]
         + [[y * width + x, (y + 1) * width + x] for y in range(height - 1) for x in range(width)]
     )
-    groups = (
-        [[y * width + x + step for step in range(size)]
-         for y in range(height) for x in range(width - size + 1)]
-        + [[(y + step) * width + x for step in range(size)]
-           for y in range(height - size + 1) for x in range(width)]
-    )
-    count = len(cells) if difficulty == 1 else len(cells) - rng.randint(1, 2)
-    return cells, _moves(groups, cells), _mask(rng.sample(range(len(cells)), count)), edges
+    blocked = 0 if difficulty == 1 else rng.randint(2, 4) if difficulty == 5 else rng.randint(1, 2)
+    available = _mask(rng.sample(range(len(cells)), len(cells) - blocked))
+    return cells, _moves(edges, cells), available, edges
 
 
 def _stations(difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
-    count = 6 + difficulty - 1
+    count = STATION_COUNTS[difficulty - 1]
     cells = [
         {'name': chr(65 + i), 'x': round(8 + 4.7 * math.cos(2 * math.pi * i / count), 3),
          'y': round(3.25 + 2.45 * math.sin(2 * math.pi * i / count), 3)}
@@ -124,7 +115,8 @@ class GameTheoryPlugin(TaskPlugin):
     meta = PluginMeta(
         name='game_theory',
         title='Теория игр',
-        version='1.0.0',
+        version='1.1.0',
+        readable_versions=('1.0.0',),
         author='Sirius Gate Hackathon',
         description='Выберите выигрышный первый ход и доиграйте партию против робота.',
         variants=MODES,
@@ -133,10 +125,10 @@ class GameTheoryPlugin(TaskPlugin):
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
         requested = context.get('sub_kinds')
         modes = [key for key, _, _ in MODES if not requested or key in requested]
-        mode = rng.choice(modes)
+        mode = rng.choice(modes or ['greenhouse'])
         for _ in range(64):
             cells, moves, available, edges = (
-                _stations(difficulty, rng) if mode == 'stations' else _grid(mode, difficulty, rng)
+                _stations(difficulty, rng) if mode == 'stations' else _grid(difficulty, rng)
             )
             solve = _solver(moves)
             legal = _legal(moves, available)
@@ -155,7 +147,7 @@ class GameTheoryPlugin(TaskPlugin):
         return GeneratedVariant(
             prompt,
             {'mode': mode, 'title': title, 'cells': cells, 'edges': edges, 'moves': moves,
-             'available': available, 'initial': available, 'history': [], 'winner': None},
+             'available': available, 'initial': available, 'history': [], 'winner': None, 'difficulty': difficulty},
             {'winning_openings': winning},
             GUIDE,
         )
@@ -259,9 +251,11 @@ class GameTheoryPlugin(TaskPlugin):
                 LegendItem('Свободно', '#ffffff'),
                 LegendItem('Ваши клетки', '#b7e5df'),
                 LegendItem('Клетки робота', '#f0d7b8'),
+                LegendItem('Недоступно со старта', '#e3dfe7'),
             ),
             supports_drag_drop=False,
             counters=(
+                SceneCounter('Уровень', str(public_state.get('difficulty', '—'))),
                 SceneCounter('Допустимые ходы', str(len(playable))),
                 SceneCounter('Последний ход',
                              f"{history[-1]['player']} · {history[-1]['label']}" if history else 'Ваш первый ход'),

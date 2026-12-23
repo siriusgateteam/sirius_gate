@@ -63,11 +63,25 @@ LEVEL_RULES = ((5, 6), (0, 1), (2, 7, 8), (3, 4, 9), (10, 11, 12))
 FEATURE_ORDERS = tuple(permutations(range(3)))
 
 
+def _moment_gap(weights: list[int]) -> int:
+    left_far, left_near, right_near, right_far = weights
+    left = DISTANCES[0] * left_far + DISTANCES[1] * left_near
+    right = DISTANCES[2] * right_near + DISTANCES[3] * right_far
+    return abs(left - right)
+
+
+def _control_weights(pool: list[list[int]], shown: list[int], difficulty: int, rng: random.Random) -> list[int]:
+    options = [card for card in pool if card != shown]
+    if difficulty in (1, 2, 4, 5):
+        options.sort(key=_moment_gap, reverse=difficulty <= 2)
+        fraction = 4 if difficulty in (1, 5) else 2
+        options = options[:max(1, len(options) // fraction)]
+    return rng.choice(options)
+
+
 def _signature(weights: list[int]) -> int:
     left_far, left_near, right_near, right_far = weights
-    left_moment = 5 * left_far + left_near
-    right_moment = 3 * right_near + 4 * right_far
-    balanced = left_moment == right_moment
+    balanced = _moment_gap(weights) == 0
     equal_mass = left_far + left_near == right_near + right_far
     far_heaviest = left_far > max(left_near, right_near, right_far)
     return 4 * balanced + 2 * equal_mass + far_heaviest
@@ -135,8 +149,8 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.3.1',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0'),
+        version='1.4.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
@@ -167,7 +181,7 @@ class BalanceSealPlugin(TaskPlugin):
         shown = [rng.choice(pool) for pool in pools]
 
         control_weights = {
-            code: rng.choice([card for card in pools[code] if card != shown[code]])
+            code: _control_weights(pools[code], shown[code], difficulty, rng)
             for code in controls
         }
         example_weights = [(shown[code], truth[code]) for code in examples]
@@ -188,6 +202,7 @@ class BalanceSealPlugin(TaskPlugin):
         rng.shuffle(example_weights)
 
         public: State = {
+            'difficulty': difficulty,
             'examples': [
                 {'id': f'E{i}', 'weights': weights, 'label': label}
                 for i, (weights, label) in enumerate(example_weights, 1)
@@ -339,6 +354,7 @@ class BalanceSealPlugin(TaskPlugin):
             ),
             drop_zones=tuple(zones),
             counters=(
+                SceneCounter('Уровень', str(public_state.get('difficulty', '—'))),
                 SceneCounter('Осталось проб', str(len(remaining))),
                 SceneCounter('Отмечено карточек', f'{len(choices)} из 8'),
             ),
