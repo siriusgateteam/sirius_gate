@@ -963,7 +963,7 @@ function ToolkitCanvasScene({
             className="toolkit-svg"
             viewBox={`${scene.bounds.minX - pad} ${minY - pad} ${width + pad * 2} ${height + pad * 2}`}
             style={{ aspectRatio: `${width + pad * 2} / ${height + pad * 2}` }}
-            role={hasCardActions && !isGame ? "group" : "img"}
+            role={hasCardActions ? "group" : "img"}
             aria-label={scene.title}
             onDragOver={handleCanvasDragOver}
             onDragLeave={() => setHoverZoneId(null)}
@@ -1239,6 +1239,38 @@ function ToolkitCanvasScene({
               }
             })}
 
+            {isGame && scene.dropZones.map((zone) => {
+              const endpoints = zone.label.split(" + ").map(
+                (label) => gamePoints.find((point) => point.tooltip === label),
+              );
+              if (endpoints.length !== 2 || !endpoints[0] || !endpoints[1]) return null;
+              const x = (endpoints[0].x + endpoints[1].x) / 2;
+              const y = flipY((endpoints[0].y + endpoints[1].y) / 2);
+              const enabled = canAct && !zone.disabled;
+              return (
+                <g key={zone.id} className="toolkit-game-link" role="button"
+                  tabIndex={enabled ? 0 : -1} aria-disabled={!enabled}
+                  aria-label={`Занять ${zone.label}`}
+                  onPointerEnter={() => setHoverZoneId(zone.id)}
+                  onPointerLeave={() => setHoverZoneId(null)}
+                  onFocus={() => setHoverZoneId(zone.id)}
+                  onBlur={() => setHoverZoneId(null)}
+                  onClick={() => handleZoneClick(zone)}
+                  onKeyDown={(event) => {
+                    if (enabled && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      handleZoneClick(zone);
+                    }
+                  }}>
+                  <title>{zone.label}</title>
+                  <circle cx={x} cy={y} r={0.52} fill="transparent" />
+                  <circle className="toolkit-game-link__dot" cx={x} cy={y} r={0.26} />
+                  <path className="toolkit-game-link__plus"
+                    d={`M${x - 0.1} ${y}h0.2 M${x} ${y - 0.1}v0.2`} />
+                </g>
+              );
+            })}
+
             {hasCardActions && !isGame && scene.dropZones.map((zone) => {
               const enabled = canAct && !zone.disabled;
               const y = flipY(zone.y);
@@ -1309,9 +1341,11 @@ function ToolkitCanvasScene({
 
           {isGame && (
             <section className="toolkit-game-moves" aria-label="Ходы">
-              <strong>{scene.dropZones.length ? "Выберите ход" : "Партия завершена"}</strong>
+              <strong>{scene.dropZones.length ? "Нажмите точку между клетками" : "Партия завершена"}</strong>
               {scene.dropZones.length > 0 && (
-                <div className="toolkit-game-moves__list">
+                <details>
+                  <summary>Список ходов</summary>
+                  <div className="toolkit-game-moves__list">
                   {scene.dropZones.map((zone) => (
                     <button key={zone.id} type="button" className="toolkit-btn"
                       aria-label={`Занять ${zone.label}`} aria-disabled={!canAct}
@@ -1323,7 +1357,8 @@ function ToolkitCanvasScene({
                       {zone.label}
                     </button>
                   ))}
-                </div>
+                  </div>
+                </details>
               )}
             </section>
           )}

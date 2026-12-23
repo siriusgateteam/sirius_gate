@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from itertools import permutations, product
+from itertools import combinations, permutations, product
 
 from sirius_gate_toolkit import (
     AnswerCheckResult,
@@ -25,6 +25,11 @@ from sirius_gate_toolkit import (
 )
 
 DISTANCES = (5, 1, 3, 4)
+DISTANCE_PROFILES = (
+    DISTANCES, (6, 1, 3, 5), (6, 2, 4, 5), (7, 1, 4, 6), (7, 2, 4, 6),
+    (8, 1, 5, 7), (8, 2, 5, 7), (6, 1, 4, 5), (7, 2, 5, 6), (8, 2, 6, 7),
+    (9, 2, 6, 8), (10, 2, 7, 9),
+)
 SECTIONS = (
     ('examples', 'Примеры с ответами'),
     ('probes', 'Карточки для проб'),
@@ -63,25 +68,27 @@ LEVEL_RULES = ((5, 6), (0, 1), (2, 7, 8), (3, 4, 9), (10, 11, 12))
 FEATURE_ORDERS = tuple(permutations(range(3)))
 
 
-def _moment_gap(weights: list[int]) -> int:
+def _moment_gap(weights: list[int], distances: tuple[int, ...] = DISTANCES) -> int:
     left_far, left_near, right_near, right_far = weights
-    left = DISTANCES[0] * left_far + DISTANCES[1] * left_near
-    right = DISTANCES[2] * right_near + DISTANCES[3] * right_far
+    left = distances[0] * left_far + distances[1] * left_near
+    right = distances[2] * right_near + distances[3] * right_far
     return abs(left - right)
 
 
-def _control_weights(pool: list[list[int]], shown: list[int], difficulty: int, rng: random.Random) -> list[int]:
+def _control_weights(
+    pool: list[list[int]], shown: list[int], difficulty: int, rng: random.Random, distances: tuple[int, ...]
+) -> list[int]:
     options = [card for card in pool if card != shown]
     if difficulty in (1, 2, 4, 5):
-        options.sort(key=_moment_gap, reverse=difficulty <= 2)
+        options.sort(key=lambda weights: _moment_gap(weights, distances), reverse=difficulty <= 2)
         fraction = 4 if difficulty in (1, 5) else 2
         options = options[:max(1, len(options) // fraction)]
     return rng.choice(options)
 
 
-def _signature(weights: list[int]) -> int:
+def _signature(weights: list[int], distances: tuple[int, ...] = DISTANCES) -> int:
     left_far, left_near, right_near, right_far = weights
-    balanced = _moment_gap(weights) == 0
+    balanced = _moment_gap(weights, distances) == 0
     equal_mass = left_far + left_near == right_near + right_far
     far_heaviest = left_far > max(left_near, right_near, right_far)
     return 4 * balanced + 2 * equal_mass + far_heaviest
@@ -116,7 +123,7 @@ def _model_cards(cards: list[State], *, include_label: bool) -> list[State]:
     return visible
 
 
-def _card_primitives(card: State, x: float, y: float) -> list:
+def _card_primitives(card: State, x: float, y: float, distances: tuple[int, ...]) -> list:
     card_id = card['id']
     verdict = card.get('label')
     label = card_id if verdict is None else f"{card_id} · {'Печать' if verdict else 'Отклонено'}"
@@ -132,7 +139,7 @@ def _card_primitives(card: State, x: float, y: float) -> list:
                                              (origin + 0.34, y + 2.86)),
                          fill='#d7c8dd', stroke='#785682'),
     ]
-    for index, (distance, weight) in enumerate(zip(DISTANCES, card['weights'], strict=True)):
+    for index, (distance, weight) in enumerate(zip(distances, card['weights'], strict=True)):
         position = x + (0.95, 2.45, 5.2, 6.65)[index]
         prefix = f'{card_id}-{index}'
         shape = ((position - 0.26, y + 1.21), (position + 0.26, y + 1.21),
@@ -149,14 +156,15 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.4.0',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1'),
+        version='1.5.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1', '1.4.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
     )
 
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
+        distances = rng.choice(DISTANCE_PROFILES)
         rule_index = rng.choice(LEVEL_RULES[difficulty - 1])
         inverted = bool(rng.randrange(2))
         order = rng.choice(FEATURE_ORDERS)
@@ -164,7 +172,7 @@ class BalanceSealPlugin(TaskPlugin):
         pools: list[list[list[int]]] = [[] for _ in range(8)]
         for weights in product(range(1, 9), repeat=4):
             card_weights = list(weights)
-            pools[_signature(card_weights)].append(card_weights)
+            pools[_signature(card_weights, distances)].append(card_weights)
 
         accepted = [code for code in range(8) if truth[code]]
         rejected = [code for code in range(8) if not truth[code]]
@@ -172,7 +180,13 @@ class BalanceSealPlugin(TaskPlugin):
         min_accepted = max(1, example_count - len(rejected))
         max_accepted = min(len(accepted), example_count - 1)
         accepted_count = min(max(example_count // 2, min_accepted), max_accepted)
-        examples = rng.sample(accepted, accepted_count) + rng.sample(rejected, example_count - accepted_count)
+        example_groups = [
+            [*yes, *no]
+            for yes in combinations(accepted, accepted_count)
+            for no in combinations(rejected, example_count - accepted_count)
+            if sum(len(pools[code]) - 2 for code in (*yes, *no)) >= 4
+        ]
+        examples = rng.choice(example_groups)
         rng.shuffle(examples)
         probes = [code for code in range(8) if code not in examples]
         rng.shuffle(probes)
@@ -181,7 +195,7 @@ class BalanceSealPlugin(TaskPlugin):
         shown = [rng.choice(pool) for pool in pools]
 
         control_weights = {
-            code: _control_weights(pools[code], shown[code], difficulty, rng)
+            code: _control_weights(pools[code], shown[code], difficulty, rng, distances)
             for code in controls
         }
         example_weights = [(shown[code], truth[code]) for code in examples]
@@ -203,6 +217,7 @@ class BalanceSealPlugin(TaskPlugin):
 
         public: State = {
             'difficulty': difficulty,
+            'distances': list(distances),
             'examples': [
                 {'id': f'E{i}', 'weights': weights, 'label': label}
                 for i, (weights, label) in enumerate(example_weights, 1)
@@ -224,21 +239,22 @@ class BalanceSealPlugin(TaskPlugin):
 
     def validate_variant(self, variant: GeneratedVariant, difficulty: int) -> VariantValidation:
         public, private = variant.public_state, variant.private_state
+        distances = tuple(public.get('distances', DISTANCES))
         observed = public['examples'] + public['probes']
         truths = _truth_table(private['rule_index'], private.get('inverted', False), private.get('feature_order', (0, 1, 2)))
-        labels_valid = all(card['label'] == truths[_signature(card['weights'])] for card in public['examples'])
+        labels_valid = all(card['label'] == truths[_signature(card['weights'], distances)] for card in public['examples'])
         labels_valid &= all(
-            'label' not in card and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'])]
+            'label' not in card and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'], distances)]
             for card in public['probes']
         )
-        expected = [truths[_signature(card['weights'])] for card in public['controls']]
+        expected = [truths[_signature(card['weights'], distances)] for card in public['controls']]
         valid = (
             labels_valid
             and len(public['examples']) == 11 - difficulty
             and {card['label'] for card in public['examples']} == {0, 1}
-            and {_signature(card['weights']) for card in observed} == set(range(8))
+            and {_signature(card['weights'], distances) for card in observed} == set(range(8))
             and len({tuple(card['weights']) for card in observed + public['controls']}) == len(observed) + 8
-            and sorted(_signature(card['weights']) for card in public['controls']) == list(range(8))
+            and sorted(_signature(card['weights'], distances) for card in public['controls']) == list(range(8))
             and all('label' not in card for card in public['controls'])
             and expected == private['answers']
             and len(set(expected)) == 2
@@ -300,6 +316,7 @@ class BalanceSealPlugin(TaskPlugin):
         return PluginActionResult(dict(public, choices=updated), private, True, 'marked', message, zone)
 
     def get_display(self, public_state: State) -> SceneDescriptor:
+        distances = tuple(public_state.get('distances', DISTANCES))
         section_layout = []
         next_y = 0.5
         for group, title in SECTIONS:
@@ -315,7 +332,7 @@ class BalanceSealPlugin(TaskPlugin):
             for i, card in enumerate(public_state[group]):
                 left = 0.15 + 7.85 * (i % 4)
                 top = y + 0.48 + 4.35 * (i // 4)
-                primitives.extend(_card_primitives(card, left, top))
+                primitives.extend(_card_primitives(card, left, top, distances))
                 code = card['id']
                 if group == 'probes' and 'label' not in card:
                     zones.append(DropZone(f'probe-{code}', left + 3.8, height - top - 3.52,
@@ -367,7 +384,7 @@ class BalanceSealPlugin(TaskPlugin):
 
     def get_model_context(self, public_state: State) -> State:
         return {
-            'distance_order': list(DISTANCES),
+            'distance_order': list(public_state.get('distances', DISTANCES)),
             'card_layout': 'Два груза слева и два справа в порядке чтения.',
             'examples': _model_cards(public_state['examples'], include_label=True),
             'probes': _model_cards(public_state['probes'], include_label=True),

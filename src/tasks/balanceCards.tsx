@@ -8,6 +8,7 @@ export type BalanceCardsState = {
   probes: BalanceCard[];
   controls: BalanceCard[];
   choices: Record<string, number>;
+  distances: number[];
 };
 
 export function parseBalanceCards(state: UnknownRecord): BalanceCardsState | undefined {
@@ -37,12 +38,14 @@ export function parseBalanceCards(state: UnknownRecord): BalanceCardsState | und
       if (value === 0 || value === 1) choices[card.id] = value;
     }
   }
-  return { examples, probes, controls, choices };
+  const input = state.distances;
+  const distances = Array.isArray(input) && input.length === 4 &&
+    input.every((item: unknown) => typeof item === "number" && Number.isFinite(item))
+    ? input as number[] : [5, 1, 3, 4];
+  return { examples, probes, controls, choices, distances };
 }
 
-const distances = [5, 1, 3, 4];
-
-function Scale({ card }: { card: BalanceCard }) {
+function Scale({ card, distances }: { card: BalanceCard; distances: number[] }) {
   return (
     <div className="balance-scale" aria-label="Рычажные весы">
       <div className="balance-scale__loads">
@@ -97,7 +100,7 @@ export function BalanceCards({
                     <strong>{name}</strong>
                     {card.label !== undefined && <span>{card.label ? "Печать" : "Отклонено"}</span>}
                   </div>
-                  <Scale card={card} />
+                  <Scale card={card} distances={board.distances} />
                   {key === "probes" && (
                     <button className="toolkit-btn" type="button" aria-label={`${name} · Сделать пробу`}
                       aria-disabled={!canAct || card.label !== undefined}

@@ -512,3 +512,37 @@
   outline: 2px solid #075b89;
   outline-offset: 2px;
 }
+
+.toolkit-game-link[aria-disabled="false"] {
+  cursor: pointer;
+}
+
+.toolkit-game-link__dot {
+  fill: #fff;
+  stroke: #704f86;
+  stroke-width: 0.075;
+}
+
+.toolkit-game-link__plus {
+  fill: none;
+  stroke: #704f86;
+  stroke-width: 0.055;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.toolkit-game-link:hover .toolkit-game-link__dot,
+.toolkit-game-link:focus-visible .toolkit-game-link__dot {
+  fill: #f9e4a0;
+  stroke: #49365d;
+  stroke-width: 0.1;
+}
+
+.toolkit-game-link[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+.toolkit-game-moves summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}

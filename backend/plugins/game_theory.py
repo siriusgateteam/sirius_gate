@@ -29,10 +29,16 @@ MODES = (
     ('greenhouse', 'Ремонт теплицы', 'Закрывайте по две соседние разбитые секции одной панелью.'),
     ('stations', 'Связь станций', 'Соединяйте свободные станции парами по линиям на схеме.'),
 )
-GRID_SIZES = ((6, 1), (4, 2), (4, 3), (5, 3), (5, 4))
-STATION_COUNTS = (6, 7, 8, 10, 12)
+GRID_SIZES = (
+    ((6, 1), (1, 6), (4, 2), (2, 4), (7, 1), (1, 7)),
+    ((4, 2), (2, 4), (5, 2), (2, 5), (9, 1)),
+    ((4, 3), (3, 4), (5, 2), (5, 3), (3, 5)),
+    ((5, 3), (3, 5), (6, 2), (4, 4), (6, 3)),
+    ((5, 4), (4, 5), (6, 3), (3, 6), (7, 3)),
+)
+STATION_COUNTS = ((6, 7, 8), (7, 8, 9), (8, 9, 10), (9, 10, 11), (10, 11, 12))
 
-GUIDE = 'Выберите группу клеток под полем. Кто делает последний допустимый ход, побеждает.'
+GUIDE = 'Нажмите точку между двумя свободными клетками. Кто делает последний допустимый ход, побеждает.'
 
 
 def _mask(cells: list[int]) -> int:
@@ -67,36 +73,48 @@ def _moves(groups: list[list[int]], cells: list[State]) -> list[State]:
 
 
 def _grid(difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
-    width, height = GRID_SIZES[difficulty - 1]
+    width, height = rng.choice(GRID_SIZES[difficulty - 1])
+    step_x = min(1.85, 13.0 / max(1, width - 1))
+    step_y = min(1.55, 4.75 / max(1, height - 1))
     cells = [
-        {'name': f'{chr(65 + y)}{x + 1}', 'x': round(8 + (x - (width - 1) / 2) * 1.65, 3),
-         'y': round(3.1 + ((height - 1) / 2 - y) * 1.35, 3)}
+        {'name': f'{chr(65 + y)}{x + 1}', 'x': round(8 + (x - (width - 1) / 2) * step_x, 3),
+         'y': round(3.1 + ((height - 1) / 2 - y) * step_y, 3)}
         for y in range(height) for x in range(width)
     ]
     edges = (
         [[y * width + x, y * width + x + 1] for y in range(height) for x in range(width - 1)]
         + [[y * width + x, (y + 1) * width + x] for y in range(height - 1) for x in range(width)]
     )
-    blocked = 0 if difficulty == 1 else rng.randint(2, 4) if difficulty == 5 else rng.randint(1, 2)
+    if difficulty >= 2 and rng.randrange(3):
+        removed = rng.sample(edges, rng.randrange(min(difficulty, 3) + 1))
+        edges = [edge for edge in edges if edge not in removed]
+    if difficulty == 1:
+        blocked = max(0, len(cells) - 6)
+    else:
+        blocked = rng.randint(1, min(4, difficulty))
     available = _mask(rng.sample(range(len(cells)), len(cells) - blocked))
     return cells, _moves(edges, cells), available, edges
 
 
 def _stations(difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
-    count = STATION_COUNTS[difficulty - 1]
+    count = rng.choice(STATION_COUNTS[difficulty - 1])
+    angle = rng.choice((0.0, math.pi / count, math.pi / 2))
     cells = [
-        {'name': chr(65 + i), 'x': round(8 + 4.7 * math.cos(2 * math.pi * i / count), 3),
-         'y': round(3.25 + 2.45 * math.sin(2 * math.pi * i / count), 3)}
+        {'name': chr(65 + i), 'x': round(8 + 4.7 * math.cos(2 * math.pi * i / count + angle), 3),
+         'y': round(3.25 + 2.45 * math.sin(2 * math.pi * i / count + angle), 3)}
         for i in range(count)
     ]
     omitted = rng.randrange(count)
-    edges = [sorted([i, (i + 1) % count]) for i in range(count) if i != omitted]
+    removed = {omitted}
+    if difficulty >= 2 and rng.randrange(2):
+        removed.add((omitted + rng.randrange(2, count - 1)) % count)
+    edges = [sorted([i, (i + 1) % count]) for i in range(count) if i not in removed]
     if difficulty > 1:
         candidates = [
             sorted([omitted, (omitted + offset) % count])
             for offset in range(2, count - 1)
         ]
-        edges.extend(rng.sample(candidates, min(difficulty - 1, len(candidates))))
+        edges.extend(rng.sample(candidates, min(rng.randint(difficulty - 1, difficulty + 1), len(candidates))))
     available = _mask(list(range(count)))
     if difficulty >= 4:
         available ^= 1 << rng.randrange(count)
@@ -115,8 +133,8 @@ class GameTheoryPlugin(TaskPlugin):
     meta = PluginMeta(
         name='game_theory',
         title='Теория игр',
-        version='1.1.0',
-        readable_versions=('1.0.0',),
+        version='1.2.0',
+        readable_versions=('1.0.0', '1.1.0'),
         author='Sirius Gate Hackathon',
         description='Выберите выигрышный первый ход и доиграйте партию против робота.',
         variants=MODES,
@@ -140,7 +158,7 @@ class GameTheoryPlugin(TaskPlugin):
         _, title, description = next(detail for detail in MODES if detail[0] == mode)
         prompt = (
             f'{title}. {description} Игроки ходят по очереди, первым ходите вы. '
-            'Выбранные клетки или станции повторно использовать нельзя. '
+            'Можно выбрать только свободную пару, соединённую линией. Выбранные клетки или станции повторно использовать нельзя. '
             'Кто не может сделать ход, проигрывает. Найдите первый ход, гарантирующий победу '
             'при правильной дальнейшей игре, и доиграйте партию против робота.'
         )
@@ -217,17 +235,28 @@ class GameTheoryPlugin(TaskPlugin):
         cells, available = public_state['cells'], public_state['available']
         history = public_state['history']
         playable = _legal(public_state['moves'], available) if not public_state['winner'] else []
-        base = 1.3 + math.ceil(len(playable) / 4) * 0.88
-        primitives = [
-            LinePrimitive(f'edge-{i}', cells[a]['x'], base + cells[a]['y'], cells[b]['x'], base + cells[b]['y'],
-                          stroke='#a6a0ad', stroke_width=0.07)
-            for i, (a, b) in enumerate(public_state['edges'])
-        ]
+        base = 0.6
         occupied = {}
+        used_edges = {}
         moves = {move['id']: move for move in public_state['moves']}
         for event in history:
-            for index in moves[event['move']]['cells']:
+            group = moves[event['move']]['cells']
+            player_color = '#64a99a' if event['player'] == 'Вы' else '#bb8959'
+            if len(group) == 2:
+                used_edges[frozenset(group)] = player_color
+            for index in group:
                 occupied[index] = '#b7e5df' if event['player'] == 'Вы' else '#f0d7b8'
+
+        primitives = []
+        for i, (a, b) in enumerate(public_state['edges']):
+            active = available & ((1 << a) | (1 << b)) == ((1 << a) | (1 << b))
+            used = used_edges.get(frozenset((a, b)))
+            primitives.append(LinePrimitive(
+                f'edge-{i}', cells[a]['x'], base + cells[a]['y'], cells[b]['x'], base + cells[b]['y'],
+                stroke=used or ('#856b96' if active else '#cfc8d3'),
+                stroke_width=0.16 if used else 0.07, dashed=not active and used is None,
+                opacity=1 if active or used else 0.55,
+            ))
         for i, cell in enumerate(cells):
             x, y = cell['x'], base + cell['y']
             fill = occupied.get(i, '#ffffff' if available & (1 << i) else '#e3dfe7')
@@ -236,9 +265,13 @@ class GameTheoryPlugin(TaskPlugin):
                 TextPrimitive(f'label-{i}', x, y, cell['name'], 0.36, weight='bold'),
             ))
         zones = tuple(
-            DropZone(move['id'], 2.05 + (i % 4) * 3.95, base - 0.55 - (i // 4) * 0.88,
-                     radius=1.8, label=move['label'], accept_groups=(move['id'],))
-            for i, move in enumerate(playable)
+            DropZone(
+                move['id'],
+                sum(cells[index]['x'] for index in move['cells']) / len(move['cells']),
+                base + sum(cells[index]['y'] for index in move['cells']) / len(move['cells']),
+                radius=0.36, label=move['label'], accept_groups=(move['id'],),
+            )
+            for move in playable
         )
         return SceneDescriptor(
             title=public_state['title'],
