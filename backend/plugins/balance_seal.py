@@ -81,6 +81,27 @@ def _truth_table(rule_index: int, inverted: bool = False, order=(0, 1, 2)) -> li
     ]
 
 
+def _selected_labels(public_state: State) -> dict[str, int]:
+    choices = public_state.get('choices')
+    if not isinstance(choices, dict):
+        return {}
+    return {
+        card['id']: value
+        for card in public_state['controls']
+        if type(value := choices.get(card['id'])) is int and value in (0, 1)
+    }
+
+
+def _model_cards(cards: list[State], *, include_label: bool) -> list[State]:
+    visible = []
+    for card in cards:
+        item = {'id': card['id'], 'weights': list(card['weights'])}
+        if include_label and 'label' in card:
+            item['label'] = card['label']
+        visible.append(item)
+    return visible
+
+
 def _card_primitives(card: State, x: float, y: float) -> list:
     card_id = card['id']
     verdict = card.get('label')
@@ -114,8 +135,8 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.3.0',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0'),
+        version='1.3.1',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
@@ -210,11 +231,12 @@ class BalanceSealPlugin(TaskPlugin):
         return VariantValidation(valid, 'ok' if valid else 'invalid_balance_cards')
 
     def check_answer(self, answer: str, private_state: State, public_state: State) -> AnswerCheckResult:
-        if answer.strip().lower() == 'done':
-            choices = public_state.get('choices', {})
+        answer = answer.strip().removeprefix('/answer ').strip()
+        if answer.lower() == 'done':
+            choices = _selected_labels(public_state)
             normalized = ''.join(str(choices.get(card['id'], '')) for card in public_state['controls'])
         else:
-            normalized = ''.join(answer.removeprefix('/answer ').split())
+            normalized = ''.join(answer.split())
         expected = private_state['answers']
         if len(normalized) != len(expected) or any(symbol not in '01' for symbol in normalized):
             return AnswerCheckResult(False, 0, 'Выберите метку на каждой контрольной карточке C1–C8.',
@@ -255,7 +277,7 @@ class BalanceSealPlugin(TaskPlugin):
         card_id = next(
             (card['id'] for card in public['controls'] if zone == f"mark-{card['id']}-{label}"), None
         )
-        choices = public.get('choices', {})
+        choices = _selected_labels(public)
         if card_id is None or choices.get(card_id) == label:
             return PluginActionResult(public, private, False, 'invalid_mark', 'Выберите другую метку.')
         updated = {**choices, card_id: label}
@@ -272,7 +294,7 @@ class BalanceSealPlugin(TaskPlugin):
         height = next_y
         primitives = []
         zones = []
-        choices = public_state.get('choices', {})
+        choices = _selected_labels(public_state)
         for group, title, y in section_layout:
             primitives.append(TextPrimitive(group, 0.15, y, title, 0.44, anchor='start', weight='bold'))
             for i, card in enumerate(public_state[group]):
@@ -331,10 +353,10 @@ class BalanceSealPlugin(TaskPlugin):
         return {
             'distance_order': list(DISTANCES),
             'card_layout': 'Два груза слева и два справа в порядке чтения.',
-            'examples': public_state['examples'],
-            'probes': public_state['probes'],
-            'controls': public_state['controls'],
-            'selected_labels': public_state.get('choices', {}),
+            'examples': _model_cards(public_state['examples'], include_label=True),
+            'probes': _model_cards(public_state['probes'], include_label=True),
+            'controls': _model_cards(public_state['controls'], include_label=False),
+            'selected_labels': _selected_labels(public_state),
             'hint_style': (
                 'Дай один наводящий вопрос. Предложи сравнить моменты и массы на паре видимых карточек '
                 'или проверить пробу, меняющую один признак. Не выдавай формулу и метки контролей.'
