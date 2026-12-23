@@ -322,3 +322,32 @@
 .toolkit-workspace--probes .toolkit-svg {
   min-width: 560px;
 }
+
+.toolkit-card-action rect {
+  fill: #fff;
+  stroke: #8d7098;
+  stroke-width: 0.06;
+}
+
+.toolkit-card-action text {
+  fill: #48304d;
+  font-size: 0.38px;
+  font-weight: 700;
+}
+
+.toolkit-card-action[aria-disabled="false"] {
+  cursor: pointer;
+}
+
+.toolkit-card-action[aria-disabled="false"]:hover rect,
+.toolkit-card-action:focus-visible rect,
+.toolkit-card-action.is-hovered rect {
+  fill: #ece0f1;
+  stroke: #61466b;
+  stroke-width: 0.1;
+}
+
+.toolkit-card-action.is-selected rect {
+  fill: #e2f4eb;
+  stroke: #529576;
+}

@@ -835,13 +835,23 @@ function ToolkitCanvasScene({
     }
   }
 
+  const hasCardActions = scene.commands.includes("probe");
+
   function handleZoneClick(zone: ToolkitDropZone) {
     if (!canAct || zone.disabled) return;
     if (zone.occupiedBy) {
       onCommand(`/op remove:${zone.occupiedBy}`);
       return;
     }
-    if (activePaletteItem) {
+    if (hasCardActions) {
+      const eligible = scene.palette.filter(
+        (item) => !item.disabled && zone.acceptGroups.includes(item.dragGroup),
+      );
+      const item =
+        eligible.find((candidate) => candidate.id === activePaletteItem?.id) ??
+        (eligible.length === 1 ? eligible[0] : undefined);
+      if (item) onCommand(`/op drop:${item.id}:${zone.id}`);
+    } else if (activePaletteItem) {
       onCommand(`/op drop:${activePaletteItem.id}:${zone.id}`);
     }
   }
@@ -880,7 +890,7 @@ function ToolkitCanvasScene({
         </div>
       )}
 
-      <div className={scene.commands.includes("probe") ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
+      <div className={hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
         {scene.palette.length > 0 && (
           <aside className="toolkit-palette" aria-label="Палитра объектов">
             <div className="toolkit-palette__title">
@@ -1002,7 +1012,7 @@ function ToolkitCanvasScene({
             )}
 
             {/* Зоны приёмки drag-and-drop */}
-            {scene.dropZones.map((zone) => {
+            {!hasCardActions && scene.dropZones.map((zone) => {
               const hovered = hoverZoneId === zone.id;
               return (
                 <g
@@ -1217,6 +1227,33 @@ function ToolkitCanvasScene({
               }
             })}
 
+            {hasCardActions && scene.dropZones.map((zone) => {
+              const enabled = canAct && !zone.disabled;
+              const y = flipY(zone.y);
+              return (
+                <g
+                  key={zone.id}
+                  className={`toolkit-card-action${zone.disabled ? " is-selected" : ""}${hoverZoneId === zone.id ? " is-hovered" : ""}`}
+                  role="button"
+                  tabIndex={enabled ? 0 : -1}
+                  aria-disabled={!enabled}
+                  aria-label={`${zone.id.replace(/^(probe|mark)-/, "").split("-")[0]} · ${zone.label}`}
+                  onClick={() => handleZoneClick(zone)}
+                  onKeyDown={(event) => {
+                    if (enabled && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      handleZoneClick(zone);
+                    }
+                  }}
+                >
+                  <rect x={zone.x - zone.radius} y={y - 0.39} width={zone.radius * 2} height={0.78} rx={0.22} />
+                  <text x={zone.x} y={y} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
+                    {zone.label}
+                  </text>
+                </g>
+              );
+            })}
+
             {/* Призрак перетаскиваемого объекта на холсте */}
             {dragSession && (
               <g className="toolkit-drag-ghost" pointerEvents="none">
@@ -1308,7 +1345,7 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   }),
   answerGuide: ({ state }) =>
     state.scene.commands.includes("probe") ? (
-      <>Отправьте метки контрольных карточек командой <code>{state.scene.answerHint}</code>.</>
+      <>Поставьте метку на каждой контрольной карточке и нажмите «Сдать ответ».</>
     ) : (
       <>
         Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
@@ -1357,7 +1394,7 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
         command: "/reset",
       });
     }
-    if (state.scene.canSubmit) {
+    if (state.scene.canSubmit && !state.scene.commands.includes("probe")) {
       actions.push({
         label: state.scene.submitLabel,
         ariaLabel: state.scene.submitLabel,
