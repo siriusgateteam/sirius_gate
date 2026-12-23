@@ -835,7 +835,9 @@ function ToolkitCanvasScene({
     }
   }
 
-  const hasCardActions = scene.commands.includes("probe");
+  const hasCardActions =
+    scene.commands.includes("probe") ||
+    (!scene.supportsDragDrop && scene.commands.includes("op"));
 
   function handleZoneClick(zone: ToolkitDropZone) {
     if (!canAct || zone.disabled) return;
@@ -1346,6 +1348,8 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   answerGuide: ({ state }) =>
     state.scene.commands.includes("probe") ? (
       <>Поставьте метку на каждой контрольной карточке и нажмите «Сдать ответ».</>
+    ) : !state.scene.supportsDragDrop ? (
+      <>{state.scene.answerHint}</>
     ) : (
       <>
         Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
@@ -1354,7 +1358,7 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
     ),
   commandGuide: ({ state }) => {
     const cmds = state.scene.commands;
-    if (cmds.length === 0) return null;
+    if (cmds.length === 0 || (!state.scene.supportsDragDrop && !cmds.includes("probe"))) return null;
     return (
       <>
         Доступные команды:{" "}
