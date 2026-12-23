@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from itertools import product
+from itertools import permutations, product
 
 from sirius_gate_toolkit import (
     AnswerCheckResult,
@@ -38,8 +38,8 @@ PROMPT = (
     'Правило сочетает три признака: A — равновесие (суммы «масса × расстояние» слева и справа равны), '
     'B — общая масса слева и справа одинакова, C — единственный самый тяжёлый груз дальше от опоры, '
     'чем все остальные.\n\n'
-    'Доступно четыре пробы. Нажмите «Проверить» на карточке-пробе и посмотрите, поставила ли '
-    'мастерская печать. На каждой контрольной карточке выберите «1 · Печать» или «0 · Отклонить», '
+    'Нажмите «Сделать пробу» на карточке-пробе и посмотрите, поставила ли '
+    'мастерская печать. На каждой контрольной карточке выберите «Печать» или «Отклонить», '
     'затем нажмите «Сдать ответ». За наводкой обратитесь к ассистенту в чате.'
 )
 RULES = (
@@ -48,7 +48,19 @@ RULES = (
     ('(A или C) и не B', lambda a, b, c: (a or c) and not b),
     ('(A исключающее или B) или C', lambda a, b, c: (a != b) or c),
     ('(A и не C) исключающее или B', lambda a, b, c: (a and not c) != b),
+    ('A и B и C', lambda a, b, c: a and b and c),
+    ('A или B или C', lambda a, b, c: a or b or c),
+    ('(A и не B) или C', lambda a, b, c: (a and not b) or c),
+    ('(A или не B) и не C', lambda a, b, c: (a or not b) and not c),
+    ('(A исключающее или B) и C', lambda a, b, c: (a != b) and c),
+    ('(A исключающее или B) исключающее или C', lambda a, b, c: (a != b) != c),
+    ('если A, то B, иначе C', lambda a, b, c: (a and b) or (not a and c)),
+    ('если A, то не B, иначе C', lambda a, b, c: (a and not b) or (not a and c)),
 )
+
+
+LEVEL_RULES = ((5, 6), (0, 1), (2, 7, 8), (3, 4, 9), (10, 11, 12))
+FEATURE_ORDERS = tuple(permutations(range(3)))
 
 
 def _signature(weights: list[int]) -> int:
@@ -61,9 +73,12 @@ def _signature(weights: list[int]) -> int:
     return 4 * balanced + 2 * equal_mass + far_heaviest
 
 
-def _truth_table(rule_index: int, inverted: bool = False) -> list[int]:
+def _truth_table(rule_index: int, inverted: bool = False, order=(0, 1, 2)) -> list[int]:
     rule = RULES[rule_index][1]
-    return [int(rule(bool(code & 4), bool(code & 2), bool(code & 1)) != inverted) for code in range(8)]
+    return [
+        int(rule(*(bool(code & (4 >> feature)) for feature in order)) != inverted)
+        for code in range(8)
+    ]
 
 
 def _card_primitives(card: State, x: float, y: float) -> list:
@@ -99,17 +114,18 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.1.0',
-        readable_versions=('1.0.0',),
+        version='1.2.0',
+        readable_versions=('1.0.0', '1.1.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
     )
 
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
-        rule_index = difficulty - 1
+        rule_index = rng.choice(LEVEL_RULES[difficulty - 1])
         inverted = bool(rng.randrange(2))
-        truth = _truth_table(rule_index, inverted)
+        order = rng.choice(FEATURE_ORDERS)
+        truth = _truth_table(rule_index, inverted, order)
         pools: list[list[list[int]]] = [[] for _ in range(8)]
         for weights in product(range(1, 9), repeat=4):
             card_weights = list(weights)
@@ -117,7 +133,11 @@ class BalanceSealPlugin(TaskPlugin):
 
         accepted = [code for code in range(8) if truth[code]]
         rejected = [code for code in range(8) if not truth[code]]
-        examples = rng.sample(accepted, 2) + rng.sample(rejected, 2)
+        example_count = 7 - difficulty
+        min_accepted = max(1, example_count - len(rejected))
+        max_accepted = min(len(accepted), example_count - 1)
+        accepted_count = min(max(example_count // 2, min_accepted), max_accepted)
+        examples = rng.sample(accepted, accepted_count) + rng.sample(rejected, example_count - accepted_count)
         rng.shuffle(examples)
         probes = [code for code in range(8) if code not in examples]
         rng.shuffle(probes)
@@ -139,15 +159,16 @@ class BalanceSealPlugin(TaskPlugin):
         private = {
             'rule_index': rule_index,
             'inverted': inverted,
+            'feature_order': list(order),
             'probe_labels': {f'P{i}': truth[code] for i, code in enumerate(probes, 1)},
             'answers': [truth[code] for code in controls],
         }
-        return GeneratedVariant(PROMPT, public, private, 'Выберите 0 или 1 на каждой контрольной карточке.')
+        return GeneratedVariant(PROMPT, public, private, 'На каждой контрольной карточке выберите «Отклонить» или «Печать».')
 
     def validate_variant(self, variant: GeneratedVariant, difficulty: int) -> VariantValidation:
         public, private = variant.public_state, variant.private_state
         observed = public['examples'] + public['probes']
-        truths = _truth_table(private['rule_index'], private.get('inverted', False))
+        truths = _truth_table(private['rule_index'], private.get('inverted', False), private.get('feature_order', (0, 1, 2)))
         labels_valid = all(card['label'] == truths[_signature(card['weights'])] for card in public['examples'])
         labels_valid &= all(
             'label' not in card and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'])]
@@ -156,6 +177,8 @@ class BalanceSealPlugin(TaskPlugin):
         expected = [truths[_signature(card['weights'])] for card in public['controls']]
         valid = (
             labels_valid
+            and len(public['examples']) == 7 - difficulty
+            and {card['label'] for card in public['examples']} == {0, 1}
             and sorted(_signature(card['weights']) for card in observed) == list(range(8))
             and sorted(_signature(card['weights']) for card in public['controls']) == list(range(8))
             and all('label' not in card for card in public['controls'])
@@ -199,7 +222,7 @@ class BalanceSealPlugin(TaskPlugin):
         probe = next((card for card in public_state['probes'] if card['id'] == code), None)
         if probe is None or 'label' in probe:
             return PluginActionResult(public_state, private_state, False, 'invalid_probe',
-                                      'Выберите ещё не проверенную пробу P1–P4.')
+                                      'Выберите ещё не открытую пробу.')
         verdict = private_state['probe_labels'][code]
         probes = [dict(card, label=verdict) if card['id'] == code else card for card in public_state['probes']]
         message = f"{code} — {'печать' if verdict else 'отклонено'}."
@@ -218,11 +241,17 @@ class BalanceSealPlugin(TaskPlugin):
         return PluginActionResult(dict(public, choices=updated), private, True, 'marked', message, zone)
 
     def get_display(self, public_state: State) -> SceneDescriptor:
-        height = 19.8
+        section_layout = []
+        next_y = 0.5
+        for group, title in SECTIONS:
+            section_layout.append((group, title, next_y))
+            rows = (len(public_state[group]) + 3) // 4
+            next_y += 0.55 + 4.35 * rows
+        height = next_y
         primitives = []
         zones = []
         choices = public_state.get('choices', {})
-        for (group, title), y in zip(SECTIONS, (0.5, 5.25, 10.0), strict=True):
+        for group, title, y in section_layout:
             primitives.append(TextPrimitive(group, 0.15, y, title, 0.44, anchor='start', weight='bold'))
             for i, card in enumerate(public_state[group]):
                 left = 0.15 + 7.85 * (i % 4)
@@ -231,9 +260,9 @@ class BalanceSealPlugin(TaskPlugin):
                 code = card['id']
                 if group == 'probes' and 'label' not in card:
                     zones.append(DropZone(f'probe-{code}', left + 3.8, height - top - 3.52,
-                                          radius=1.65, label='Проверить', accept_groups=(code,)))
+                                          radius=1.65, label='Сделать пробу', accept_groups=(code,)))
                 if group == 'controls':
-                    for label, text in enumerate(('0 · Отклонить', '1 · Печать')):
+                    for label, text in enumerate(('Отклонить', 'Печать')):
                         selected = choices.get(code) == label
                         zones.append(DropZone(
                             f'mark-{code}-{label}', left + 2.0 + label * 3.6, height - top - 3.52,
@@ -257,9 +286,10 @@ class BalanceSealPlugin(TaskPlugin):
             bounds=SceneBounds(0, 31.7, 0, height),
             primitives=tuple(canvas),
             show_grid=False,
+            supports_drag_drop=False,
             palette=(
-                PaletteItem('mark-0', 'Отклонить', '', '0', drag_group='mark-0'),
-                PaletteItem('mark-1', 'Печать', '', '1', drag_group='mark-1'),
+                PaletteItem('mark-0', 'Отклонить', '', '', drag_group='mark-0'),
+                PaletteItem('mark-1', 'Печать', '', '', drag_group='mark-1'),
                 *(PaletteItem(card['id'], f"Проба {card['id']}", '', card['id'], drag_group=card['id'])
                   for card in remaining),
             ),
@@ -268,11 +298,11 @@ class BalanceSealPlugin(TaskPlugin):
                 SceneCounter('Осталось проб', str(len(remaining))),
                 SceneCounter('Отмечено карточек', f'{len(choices)} из 8'),
             ),
-            instructions='Нажмите кнопку под балкой или перетащите на неё соответствующую метку из палитры.',
+            instructions='Нажмите кнопку под нужной балкой.',
             commands=('op', 'probe'),
             can_submit=len(choices) == len(public_state['controls']),
             submit_label='Сдать ответ',
-            answer_hint='Выберите 0 или 1 на каждой контрольной карточке.',
+            answer_hint='На каждой контрольной карточке выберите «Отклонить» или «Печать».',
         )
 
     def get_model_context(self, public_state: State) -> State:
@@ -293,7 +323,9 @@ class BalanceSealPlugin(TaskPlugin):
         return (' '.join(map(str, private_state['answers'])), [])
 
     def debug_details(self, private_state: State) -> list[str]:
-        rule = RULES[private_state['rule_index']][0]
+        order = private_state.get('feature_order', (0, 1, 2))
+        names = str.maketrans('ABC', ''.join('ABC'[feature] for feature in order))
+        rule = RULES[private_state['rule_index']][0].translate(names)
         if private_state.get('inverted'):
             rule = f'не ({rule})'
         return [f'Правило: {rule}']

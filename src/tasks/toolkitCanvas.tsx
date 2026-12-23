@@ -891,7 +891,7 @@ function ToolkitCanvasScene({
       )}
 
       <div className={hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
-        {scene.palette.length > 0 && (
+        {scene.palette.length > 0 && (scene.supportsDragDrop || !hasCardActions) && (
           <aside className="toolkit-palette" aria-label="Палитра объектов">
             <div className="toolkit-palette__title">
               Перетащите на узел поля
