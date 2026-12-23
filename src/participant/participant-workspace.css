@@ -623,3 +623,17 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.participant-task__completion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid #b9d6c6;
+  border-radius: 10px;
+  background: #edf7f1;
+  color: #164b3b;
+}

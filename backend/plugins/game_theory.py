@@ -232,7 +232,7 @@ class GameTheoryPlugin(TaskPlugin):
             x, y = cell['x'], base + cell['y']
             fill = occupied.get(i, '#ffffff' if available & (1 << i) else '#e3dfe7')
             primitives.extend((
-                PointPrimitive(f'cell-{i}', x, y, radius=0.47, fill=fill, stroke='#755783', stroke_width=0.055),
+                PointPrimitive(f'cell-{i}', x, y, radius=0.47, fill=fill, stroke='#755783', stroke_width=0.055, tooltip=cell['name']),
                 TextPrimitive(f'label-{i}', x, y, cell['name'], 0.36, weight='bold'),
             ))
         zones = tuple(
@@ -256,6 +256,8 @@ class GameTheoryPlugin(TaskPlugin):
             supports_drag_drop=False,
             counters=(
                 SceneCounter('Уровень', str(public_state.get('difficulty', '—'))),
+                SceneCounter('Состояние', {'participant': 'Вы победили', 'robot': 'Робот победил'}.get(
+                    public_state['winner'], 'Ваш ход')),
                 SceneCounter('Допустимые ходы', str(len(playable))),
                 SceneCounter('Последний ход',
                              f"{history[-1]['player']} · {history[-1]['label']}" if history else 'Ваш первый ход'),

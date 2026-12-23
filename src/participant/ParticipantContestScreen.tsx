@@ -14,6 +14,10 @@ import type {
 } from "./commands";
 import { ParticipantWorkspace } from "./ParticipantWorkspace";
 
+function keepsCompletedField(task: ParticipantTask): boolean {
+  return task.family === "balance_seal" || task.family === "game_theory";
+}
+
 export function ParticipantContestScreen({
   session,
   onLogout,
@@ -111,7 +115,7 @@ export function ParticipantContestScreen({
         token: session.token,
       });
       setTask(response.task);
-      if (response.task.status === "active") {
+      if (response.task.status === "active" || keepsCompletedField(response.task)) {
         return {
           ordinal: response.task.ordinal,
           advanced: false,
@@ -166,7 +170,9 @@ export function ParticipantContestScreen({
         completed: response.completed,
         message: response.message,
       };
-      if (input.actionType !== "apply_op" || !response.completed) return result;
+      if (input.actionType !== "apply_op" || !response.completed || keepsCompletedField(response.task)) {
+        return result;
+      }
 
       const transition = await openNextTask(
         response.task,

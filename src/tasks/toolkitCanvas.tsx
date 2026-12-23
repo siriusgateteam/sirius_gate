@@ -18,6 +18,7 @@ import {
   type TaskCommand,
   type TaskKind,
 } from "./kind";
+import { BalanceCards, parseBalanceCards, type BalanceCardsState } from "./balanceCards";
 import "./toolkitCanvas.css";
 
 export type ToolkitBounds = {
@@ -225,6 +226,7 @@ export type ToolkitCanvasPublicState = {
   responseHint: string;
   scene: ToolkitSceneDescriptor;
   pluginMeta?: ToolkitPluginMeta;
+  balanceCards?: BalanceCardsState;
 };
 
 function parsePrimitive(raw: unknown): ToolkitPrimitive | null {
@@ -603,6 +605,7 @@ function parseToolkitCanvasState(
       extraMeta: readStringList(rawScene.extraMeta ?? rawScene.extra_meta),
     },
     pluginMeta,
+    balanceCards: pluginMeta?.name === "balance_seal" ? parseBalanceCards(state) : undefined,
   };
 }
 
@@ -671,11 +674,18 @@ function ToolkitCanvasScene({
   const [dragSession, setDragSession] = useState<DragSession | null>(null);
   const [hoverZoneId, setHoverZoneId] = useState<string | null>(null);
 
+  const isGame = state.pluginMeta?.name === "game_theory";
+  const gamePoints = scene.primitives.filter((primitive) => primitive.type === "point");
+  const minY = isGame && gamePoints.length
+    ? Math.min(...gamePoints.map((point) => point.y)) - 0.75
+    : scene.bounds.minY;
+  const hoverMove = isGame ? scene.dropZones.find((zone) => zone.id === hoverZoneId) : undefined;
+  const highlightedCells = new Set(hoverMove?.label.split(" + ") ?? []);
   const width = Math.max(1, scene.bounds.maxX - scene.bounds.minX);
-  const height = Math.max(1, scene.bounds.maxY - scene.bounds.minY);
+  const height = Math.max(1, scene.bounds.maxY - minY);
   const pad = Math.max(width, height) * 0.08;
-  const flipY = (y: number) => scene.bounds.maxY + scene.bounds.minY - y;
-  const unflipY = (svgY: number) => scene.bounds.maxY + scene.bounds.minY - svgY;
+  const flipY = (y: number) => scene.bounds.maxY + minY - y;
+  const unflipY = (svgY: number) => scene.bounds.maxY + minY - svgY;
 
   const activePaletteItem =
     scene.palette.find(
@@ -693,7 +703,7 @@ function ToolkitCanvasScene({
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const vbMinX = scene.bounds.minX - pad;
-    const vbMinY = scene.bounds.minY - pad;
+    const vbMinY = minY - pad;
     const vbW = width + pad * 2;
     const vbH = height + pad * 2;
     const scale = Math.min(rect.width / vbW, rect.height / vbH);
@@ -892,7 +902,7 @@ function ToolkitCanvasScene({
         </div>
       )}
 
-      <div className={hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
+      <div className={isGame ? "toolkit-workspace toolkit-workspace--game" : hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
         {scene.palette.length > 0 && (scene.supportsDragDrop || !hasCardActions) && (
           <aside className="toolkit-palette" aria-label="Палитра объектов">
             <div className="toolkit-palette__title">
@@ -951,9 +961,9 @@ function ToolkitCanvasScene({
           <svg
             ref={svgRef}
             className="toolkit-svg"
-            viewBox={`${scene.bounds.minX - pad} ${scene.bounds.minY - pad} ${width + pad * 2} ${height + pad * 2}`}
+            viewBox={`${scene.bounds.minX - pad} ${minY - pad} ${width + pad * 2} ${height + pad * 2}`}
             style={{ aspectRatio: `${width + pad * 2} / ${height + pad * 2}` }}
-            role="img"
+            role={hasCardActions && !isGame ? "group" : "img"}
             aria-label={scene.title}
             onDragOver={handleCanvasDragOver}
             onDragLeave={() => setHoverZoneId(null)}
@@ -1186,9 +1196,9 @@ function ToolkitCanvasScene({
                         cx={prim.x}
                         cy={cySvg}
                         r={prim.radius}
-                        fill={prim.fill}
+                        fill={prim.tooltip && highlightedCells.has(prim.tooltip) ? "#fde9ad" : prim.fill}
                         stroke={prim.stroke}
-                        strokeWidth={prim.strokeWidth}
+                        strokeWidth={prim.tooltip && highlightedCells.has(prim.tooltip) ? 0.11 : prim.strokeWidth}
                       >
                         {prim.tooltip && <title>{prim.tooltip}</title>}
                       </circle>
@@ -1229,7 +1239,7 @@ function ToolkitCanvasScene({
               }
             })}
 
-            {hasCardActions && scene.dropZones.map((zone) => {
+            {hasCardActions && !isGame && scene.dropZones.map((zone) => {
               const enabled = canAct && !zone.disabled;
               const y = flipY(zone.y);
               return (
@@ -1297,6 +1307,27 @@ function ToolkitCanvasScene({
             </div>
           )}
 
+          {isGame && (
+            <section className="toolkit-game-moves" aria-label="Ходы">
+              <strong>{scene.dropZones.length ? "Выберите ход" : "Партия завершена"}</strong>
+              {scene.dropZones.length > 0 && (
+                <div className="toolkit-game-moves__list">
+                  {scene.dropZones.map((zone) => (
+                    <button key={zone.id} type="button" className="toolkit-btn"
+                      aria-label={`Занять ${zone.label}`} aria-disabled={!canAct}
+                      onPointerEnter={() => setHoverZoneId(zone.id)}
+                      onPointerLeave={() => setHoverZoneId(null)}
+                      onFocus={() => setHoverZoneId(zone.id)}
+                      onBlur={() => setHoverZoneId(null)}
+                      onClick={() => handleZoneClick(zone)}>
+                      {zone.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="toolkit-actions">
             {scene.commands.includes("undo") && (
               <button
@@ -1339,7 +1370,11 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   defaultResponseHint: "/answer done",
   parse: parseToolkitCanvasState,
   renderScene: ({ state, canAct, onCommand }) => (
-    <ToolkitCanvasScene state={state} canAct={canAct} onCommand={onCommand} />
+    state.balanceCards ? (
+      <BalanceCards board={state.balanceCards} scene={state.scene} canAct={canAct} onCommand={onCommand} />
+    ) : (
+      <ToolkitCanvasScene state={state} canAct={canAct} onCommand={onCommand} />
+    )
   ),
   commands: ({ state }) => state.scene.commands,
   statement: ({ state }) => ({
