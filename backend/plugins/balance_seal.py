@@ -114,8 +114,8 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.2.0',
-        readable_versions=('1.0.0', '1.1.0'),
+        version='1.3.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
@@ -145,14 +145,35 @@ class BalanceSealPlugin(TaskPlugin):
         rng.shuffle(controls)
         shown = [rng.choice(pool) for pool in pools]
 
+        control_weights = {
+            code: rng.choice([card for card in pools[code] if card != shown[code]])
+            for code in controls
+        }
+        example_weights = [(shown[code], truth[code]) for code in examples]
+        extras = [
+            (weights, truth[code])
+            for code in examples
+            for weights in pools[code]
+            if weights != shown[code] and weights != control_weights[code]
+        ]
+        for label in (0, 1):
+            matching = [card for card in extras if card[1] == label]
+            take = min(2, len(matching))
+            selected = rng.sample(matching, take)
+            example_weights.extend(selected)
+            for card in selected:
+                extras.remove(card)
+        example_weights.extend(rng.sample(extras, example_count + 4 - len(example_weights)))
+        rng.shuffle(example_weights)
+
         public: State = {
             'examples': [
-                {'id': f'E{i}', 'weights': shown[code], 'label': truth[code]}
-                for i, code in enumerate(examples, 1)
+                {'id': f'E{i}', 'weights': weights, 'label': label}
+                for i, (weights, label) in enumerate(example_weights, 1)
             ],
             'probes': [{'id': f'P{i}', 'weights': shown[code]} for i, code in enumerate(probes, 1)],
             'controls': [
-                {'id': f'C{i}', 'weights': rng.choice([card for card in pools[code] if card != shown[code]])}
+                {'id': f'C{i}', 'weights': control_weights[code]}
                 for i, code in enumerate(controls, 1)
             ],
         }
@@ -177,9 +198,10 @@ class BalanceSealPlugin(TaskPlugin):
         expected = [truths[_signature(card['weights'])] for card in public['controls']]
         valid = (
             labels_valid
-            and len(public['examples']) == 7 - difficulty
+            and len(public['examples']) == 11 - difficulty
             and {card['label'] for card in public['examples']} == {0, 1}
-            and sorted(_signature(card['weights']) for card in observed) == list(range(8))
+            and {_signature(card['weights']) for card in observed} == set(range(8))
+            and len({tuple(card['weights']) for card in observed + public['controls']}) == len(observed) + 8
             and sorted(_signature(card['weights']) for card in public['controls']) == list(range(8))
             and all('label' not in card for card in public['controls'])
             and expected == private['answers']

@@ -351,3 +351,7 @@
   fill: #e2f4eb;
   stroke: #529576;
 }
+
+.toolkit-workspace--probes .toolkit-svg {
+  max-height: none;
+}
