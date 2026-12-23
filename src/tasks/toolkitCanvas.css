@@ -300,3 +300,25 @@
   background: #005499;
   border-color: #005499;
 }
+
+.toolkit-workspace--probes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.toolkit-workspace--probes .toolkit-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+}
+
+.toolkit-workspace--probes .toolkit-palette__title,
+.toolkit-workspace--probes .toolkit-palette__hint {
+  grid-column: 1 / -1;
+}
+
+.toolkit-workspace--probes .toolkit-canvas-shell {
+  overflow-x: auto;
+}
+
+.toolkit-workspace--probes .toolkit-svg {
+  min-width: 560px;
+}

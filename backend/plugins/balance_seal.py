@@ -1,0 +1,244 @@
+"""Печать на весах — классификация конфигураций рычажных весов."""
+
+from __future__ import annotations
+
+import random
+from itertools import product
+
+from sirius_gate_toolkit import (
+    AnswerCheckResult,
+    DropZone,
+    GeneratedVariant,
+    LinePrimitive,
+    PaletteItem,
+    PluginActionResult,
+    PluginMeta,
+    PolygonPrimitive,
+    SceneBounds,
+    SceneCounter,
+    SceneDescriptor,
+    State,
+    TaskPlugin,
+    TextPrimitive,
+    VariantValidation,
+)
+
+DISTANCES = (5, 1, 3, 4)
+SECTIONS = (
+    ('examples', 'Примеры с ответами'),
+    ('probes', 'Карточки для проб'),
+    ('controls', 'Контрольные карточки'),
+)
+PROMPT = (
+    'Мастерская ставит печать по скрытому правилу. У каждого груза сверху указана масса, '
+    'а под балкой — расстояние от опоры. Возможные признаки: A — равны суммы «масса × расстояние» '
+    'слева и справа; B — равны общие массы слева и справа; C — есть единственный самый тяжёлый груз '
+    'и он дальше от опоры, чем все остальные. Балка на рисунке горизонтальна независимо от равновесия. '
+    'Изучите примеры и перетащите карточки-пробы из палитры на узел проверки или введите /test P1. '
+    'Для контрольных карточек укажите по порядку 1, если мастерская поставит печать, и 0 иначе. '
+    'За наводящей подсказкой обратитесь к ассистенту в чате.'
+)
+RULES = (
+    ('(A или B) и C', lambda a, b, c: (a or b) and c),
+    ('(A и B) или C', lambda a, b, c: (a and b) or c),
+    ('(A или C) и не B', lambda a, b, c: (a or c) and not b),
+    ('(A исключающее или B) или C', lambda a, b, c: (a != b) or c),
+    ('(A и не C) исключающее или B', lambda a, b, c: (a and not c) != b),
+)
+
+
+def _signature(weights: list[int]) -> int:
+    left_far, left_near, right_near, right_far = weights
+    left_moment = 5 * left_far + left_near
+    right_moment = 3 * right_near + 4 * right_far
+    balanced = left_moment == right_moment
+    equal_mass = left_far + left_near == right_near + right_far
+    far_heaviest = left_far > max(left_near, right_near, right_far)
+    return 4 * balanced + 2 * equal_mass + far_heaviest
+
+
+def _truth_table(rule_index: int) -> list[int]:
+    rule = RULES[rule_index][1]
+    return [int(rule(bool(code & 4), bool(code & 2), bool(code & 1))) for code in range(8)]
+
+
+def _card_text(card: State) -> str:
+    masses = ', '.join(str(mass) for mass in card['weights'])
+    return f"{card['id']}: массы {masses} по порядку слева направо"
+
+
+def _card_primitives(card: State, x: float, y: float) -> list:
+    card_id = card['id']
+    verdict = card.get('label')
+    label = card_id if verdict is None else f"{card_id} · {'Печать' if verdict else 'Отклонено'}"
+    ink = '#276041' if verdict == 1 else '#903e48' if verdict == 0 else '#47324d'
+    background = '#eaf7ed' if verdict == 1 else '#f9eded' if verdict == 0 else '#f5f0f7'
+    origin = x + 3.9
+    primitives = [
+        PolygonPrimitive(f'{card_id}-card', ((x, y), (x + 7.6, y), (x + 7.6, y + 3.35), (x, y + 3.35)),
+                         fill=background, stroke='#d5c6db', stroke_width=0.045),
+        TextPrimitive(f'{card_id}-title', x + 3.8, y + 0.43, label, 0.47, ink, weight='bold'),
+        LinePrimitive(f'{card_id}-beam', x + 0.44, y + 2.12, x + 7.05, y + 2.12, stroke='#785682'),
+        PolygonPrimitive(f'{card_id}-pivot', ((origin, y + 2.14), (origin - 0.34, y + 2.86),
+                                             (origin + 0.34, y + 2.86)),
+                         fill='#d7c8dd', stroke='#785682'),
+    ]
+    for index, (distance, weight) in enumerate(zip(DISTANCES, card['weights'], strict=True)):
+        side = -1 if index < 2 else 1
+        position = origin + side * distance * 0.59
+        prefix = f'{card_id}-{index}'
+        shape = ((position - 0.26, y + 1.21), (position + 0.26, y + 1.21),
+                 (position + 0.26, y + 2.03), (position - 0.26, y + 2.03))
+        primitives.extend((
+            PolygonPrimitive(f'{prefix}-weight', shape, fill='#d9edf4', stroke='#417385', stroke_width=0.045),
+            TextPrimitive(f'{prefix}-mass', position, y + 1.61, str(weight), 0.49, weight='bold'),
+            TextPrimitive(f'{prefix}-distance', position, y + 2.59, str(distance), 0.44),
+        ))
+    return primitives
+
+
+class BalanceSealPlugin(TaskPlugin):
+    meta = PluginMeta(
+        name='balance_seal',
+        title='Печать на весах',
+        version='1.0.0',
+        author='Sirius Gate Hackathon',
+        description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
+        aliases=('весы',),
+    )
+
+    def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
+        rule_index = difficulty - 1
+        truth = _truth_table(rule_index)
+        pools: list[list[list[int]]] = [[] for _ in range(8)]
+        for weights in product(range(1, 9), repeat=4):
+            card_weights = list(weights)
+            pools[_signature(card_weights)].append(card_weights)
+
+        accepted = [code for code in range(8) if truth[code]]
+        rejected = [code for code in range(8) if not truth[code]]
+        examples = rng.sample(accepted, 2) + rng.sample(rejected, 2)
+        rng.shuffle(examples)
+        probes = [code for code in range(8) if code not in examples]
+        rng.shuffle(probes)
+        controls = list(range(8))
+        rng.shuffle(controls)
+        shown = [rng.choice(pool) for pool in pools]
+
+        public: State = {
+            'examples': [
+                {'id': f'E{i}', 'weights': shown[code], 'label': truth[code]}
+                for i, code in enumerate(examples, 1)
+            ],
+            'probes': [{'id': f'P{i}', 'weights': shown[code]} for i, code in enumerate(probes, 1)],
+            'controls': [
+                {'id': f'C{i}', 'weights': rng.choice([card for card in pools[code] if card != shown[code]])}
+                for i, code in enumerate(controls, 1)
+            ],
+        }
+        private = {
+            'rule_index': rule_index,
+            'probe_labels': {f'P{i}': truth[code] for i, code in enumerate(probes, 1)},
+            'answers': [truth[code] for code in controls],
+        }
+        return GeneratedVariant(PROMPT, public, private, '/answer 0 1 … (восемь меток)')
+
+    def validate_variant(self, variant: GeneratedVariant, difficulty: int) -> VariantValidation:
+        public, private = variant.public_state, variant.private_state
+        observed = public['examples'] + public['probes']
+        truths = _truth_table(private['rule_index'])
+        labels_valid = all(card['label'] == truths[_signature(card['weights'])] for card in public['examples'])
+        labels_valid &= all(
+            'label' not in card and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'])]
+            for card in public['probes']
+        )
+        expected = [truths[_signature(card['weights'])] for card in public['controls']]
+        valid = (
+            labels_valid
+            and sorted(_signature(card['weights']) for card in observed) == list(range(8))
+            and sorted(_signature(card['weights']) for card in public['controls']) == list(range(8))
+            and all('label' not in card for card in public['controls'])
+            and expected == private['answers']
+            and len(set(expected)) == 2
+        )
+        return VariantValidation(valid, 'ok' if valid else 'invalid_balance_cards')
+
+    def check_answer(self, answer: str, private_state: State, public_state: State) -> AnswerCheckResult:
+        normalized = ''.join(answer.removeprefix('/answer ').split())
+        expected = private_state['answers']
+        if len(normalized) != len(expected) or any(symbol not in '01' for symbol in normalized):
+            return AnswerCheckResult(False, 0, 'Укажите восемь меток 0 или 1 по порядку C1–C8.',
+                                     reason='bad_format', should_finalize=False)
+        correct_count = sum(int(symbol) == label for symbol, label in zip(normalized, expected, strict=True))
+        return AnswerCheckResult(
+            correct_count == len(expected),
+            correct_count / len(expected),
+            f'Верных меток: {correct_count} из {len(expected)}.',
+        )
+
+    def apply_action(self, action_type: str, payload: State, public_state: State,
+                     private_state: State) -> PluginActionResult:
+        if action_type == 'probe':
+            code = str(payload.get('probe', '')).strip().upper()
+        elif action_type == 'apply_op':
+            command = str(payload.get('op_id', '')).split(':')
+            code = command[1].upper() if len(command) == 3 and command[0] == 'drop' and command[2] == 'test' else ''
+        else:
+            return super().apply_action(action_type, payload, public_state, private_state)
+        probe = next((card for card in public_state['probes'] if card['id'] == code), None)
+        if probe is None or 'label' in probe:
+            return PluginActionResult(public_state, private_state, False, 'invalid_probe',
+                                      'Выберите ещё не проверенную пробу P1–P4.')
+        verdict = private_state['probe_labels'][code]
+        probes = [dict(card, label=verdict) if card['id'] == code else card for card in public_state['probes']]
+        message = f"{code} — {'печать' if verdict else 'отклонено'}."
+        return PluginActionResult(dict(public_state, probes=probes), private_state, True, 'checked', message, code)
+
+    def get_display(self, public_state: State) -> SceneDescriptor:
+        primitives = [
+            TextPrimitive('test-label', 2.05, 0.46, 'Проверить пробу', 0.35, weight='bold'),
+        ]
+        for (group, title), y in zip(SECTIONS, (2.0, 6.5, 11.0), strict=True):
+            primitives.append(TextPrimitive(group, 0.15, y, title, 0.44, anchor='start', weight='bold'))
+            for i, card in enumerate(public_state[group]):
+                primitives.extend(_card_primitives(card, 0.15 + 7.85 * (i % 4), y + 0.55 + 3.6 * (i // 4)))
+
+        remaining = [card for card in public_state['probes'] if 'label' not in card]
+        return SceneDescriptor(
+            title=self.meta.title,
+            bounds=SceneBounds(0, 31.7, 0, 18.8),
+            primitives=tuple(primitives),
+            show_grid=False,
+            palette=tuple(
+                PaletteItem(card['id'], card['id'], 'Перетащите на узел проверки', card['id'],
+                            drag_group='probe')
+                for card in remaining
+            ),
+            drop_zones=(DropZone('test', 2.05, 1.03, radius=0.5, label='Проверить пробу', accept_groups=('probe',)),),
+            counters=(SceneCounter('Осталось проб', str(len(remaining))),),
+            instructions='Выберите пробу и нажмите на узел проверки или перетащите карточку на него.',
+            commands=('op', 'probe'),
+            answer_hint='/answer 0 1 … (восемь меток)',
+        )
+
+    def get_model_context(self, public_state: State) -> State:
+        return {
+            'distance_order': list(DISTANCES),
+            'card_layout': 'Два груза слева и два справа в порядке чтения.',
+            'examples': public_state['examples'],
+            'probes': public_state['probes'],
+            'controls': public_state['controls'],
+            'hint_style': (
+                'Дай один наводящий вопрос. Предложи сравнить моменты и массы на паре видимых карточек '
+                'или проверить пробу, меняющую один признак. Не выдавай формулу и метки контролей.'
+            ),
+        }
+
+    def reference_answer(self, private_state: State) -> tuple[str, list[str]]:
+        return (' '.join(map(str, private_state['answers'])), [])
+
+    def debug_details(self, private_state: State) -> list[str]:
+        return [f"Правило: {RULES[private_state['rule_index']][0]}"]
+
+
+PLUGIN = BalanceSealPlugin()

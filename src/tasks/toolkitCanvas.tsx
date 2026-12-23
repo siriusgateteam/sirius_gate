@@ -880,7 +880,7 @@ function ToolkitCanvasScene({
         </div>
       )}
 
-      <div className="toolkit-workspace">
+      <div className={scene.commands.includes("probe") ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
         {scene.palette.length > 0 && (
           <aside className="toolkit-palette" aria-label="Палитра объектов">
             <div className="toolkit-palette__title">
@@ -1306,19 +1306,22 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   statement: ({ state }) => ({
     heading: state.pluginMeta?.title || state.scene.title,
   }),
-  answerGuide: ({ state }) => (
-    <>
-      Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
-      отправьте его командой <code>{state.scene.answerHint}</code>.
-    </>
-  ),
+  answerGuide: ({ state }) =>
+    state.scene.commands.includes("probe") ? (
+      <>Отправьте метки контрольных карточек командой <code>{state.scene.answerHint}</code>.</>
+    ) : (
+      <>
+        Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
+        отправьте его командой <code>{state.scene.answerHint}</code>.
+      </>
+    ),
   commandGuide: ({ state }) => {
     const cmds = state.scene.commands;
     if (cmds.length === 0) return null;
     return (
       <>
         Доступные команды:{" "}
-        {cmds.includes("op") && <code>/op drop:ОБЪЕКТ:УЗЕЛ</code>}{" "}
+        {cmds.includes("probe") ? <code>/test P1</code> : cmds.includes("op") && <code>/op drop:ОБЪЕКТ:УЗЕЛ</code>}{" "}
         {cmds.includes("undo") && <code>/undo</code>}{" "}
         {cmds.includes("reset") && <code>/reset</code>}.
       </>
