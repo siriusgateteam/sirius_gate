@@ -16,6 +16,7 @@ import { leaperBoard } from "./leaperBoard";
 import { machinePanel } from "./machinePanel";
 import { pointZendo } from "./pointZendo";
 import { tokenZendo } from "./tokenZendo";
+import { toolkitCanvas } from "./toolkitCanvas";
 
 export const TASK_KINDS = {
   chess_coverage: chessCoverage,
@@ -30,6 +31,7 @@ export const TASK_KINDS = {
   machine_panel: machinePanel,
   chess: leaperBoard,
   classic_math_free_response: classicMath,
+  toolkit_canvas: toolkitCanvas,
 };
 
 export type TaskPublicState = ReturnType<

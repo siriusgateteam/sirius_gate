@@ -10,7 +10,9 @@ from .registry import (
     generate_task,
     generator_version_for,
     interact_task,
+    register_family,
     resolve_family,
+    unregister_family,
 )
 
 __all__ = [
@@ -24,5 +26,7 @@ __all__ = [
     'generate_task',
     'generator_version_for',
     'interact_task',
+    'register_family',
     'resolve_family',
+    'unregister_family',
 ]

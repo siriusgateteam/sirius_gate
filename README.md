@@ -146,6 +146,18 @@ docs/                  устройство платформы и стиль к�
 и перезапустите сервер. Адрес модели имеет вид `gpt://<folder-id>/<model>`.
 Доступность ассистента и число обращений задаются в настройках контеста.
 
+## SiriusGate Toolkit и подключаемые плагины
+
+В проект добавлен слой **SiriusGate Toolkit (`v1.0`)** для подключения однофайловых Python-плагинов без изменения кода ядра и браузера:
+
+- `backend/sirius_gate_toolkit/` — SDK плагинов (`TaskPlugin`, `PluginMeta`, `SceneDescriptor`, все 8 графических примитивов: `point`, `line`, `polygon`, `circle`, `ellipse`, `sector`, `arc`, `text`), статический AST-валидатор безопасности, контроль версии платформы и динамическая проверка под таймаутом.
+- `backend/app/toolkit_bridge.py`, `backend/app/api/plugins.py` — безопасная загрузка плагинов из каталога `PLUGINS_DIR` (`GET /api/v1/plugins`, `POST /api/v1/plugins/validate`, `POST /api/v1/plugins/sync`).
+- `src/tasks/toolkitCanvas.tsx` — декларативный SVG-рендерер всех 8 графических примитивов с поддержкой `drag-and-drop` и автоматическим логированием ходов.
+- `backend/plugins/beacon_geometry.py` — однофайловый плагин **«Оптимальное покрытие маяками»** (5 уровней сложности, точный решатель ветвей и границ с проверкой единственности оптимума).
+- `docs/plugins/` — документация пользователя, документация разработчика и отчёт автоматической проверки плагина.
+
+При запуске через `npm run dev:api` каталог `PLUGINS_DIR=./plugins` подключается автоматически.
+
 ## Проверки
 
 После изменений интерфейса выполните из корня проекта:
@@ -155,12 +167,13 @@ npm run check
 npm run build
 ```
 
-Для сервера:
+Для сервера и автоматической проверки плагинов:
 
 ```bash
 cd backend
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
+.venv/bin/python -m sirius_gate_toolkit.cli check plugins/beacon_geometry.py --seeds 5
 .venv/bin/python -m pytest
 ```
 

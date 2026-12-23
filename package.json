@@ -6,7 +6,7 @@
   "description": "Web client of Sirius Gate, an adaptive contest platform (React, TypeScript, Vite)",
   "scripts": {
     "dev": "vite",
-    "dev:api": "cd backend && .venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001",
+    "dev:api": "cd backend && PLUGINS_DIR=./plugins .venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001",
     "build": "tsc -b && vite build",
     "check": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vite preview"
