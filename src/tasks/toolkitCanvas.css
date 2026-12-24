@@ -1,0 +1,302 @@
+.toolkit-scene {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.toolkit-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.toolkit-counter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f5f3f7;
+  border: 1px solid #dfd7e5;
+  min-width: 130px;
+}
+
+.toolkit-counter--success {
+  background: #eaf6f0;
+  border-color: #93ceb1;
+}
+
+.toolkit-counter--warning {
+  background: #fff6ec;
+  border-color: #f0c28f;
+}
+
+.toolkit-counter__label {
+  font-size: 12px;
+  color: #63536b;
+}
+
+.toolkit-counter__value {
+  font-size: 16px;
+  color: #2f1f34;
+}
+
+.toolkit-workspace {
+  display: grid;
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 820px) {
+  .toolkit-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.toolkit-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #faf9fb;
+  border: 1px solid #e1dae6;
+}
+
+.toolkit-palette__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #48304d;
+}
+
+.toolkit-palette__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  border-radius: 11px;
+  border: 1.5px solid #d7cede;
+  background: #ffffff;
+  cursor: grab;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.toolkit-palette__item:hover:not(:disabled) {
+  border-color: #004278;
+  box-shadow: 0 3px 10px rgba(0, 66, 120, 0.12);
+}
+
+.toolkit-palette__item.is-selected {
+  border-color: #004278;
+  box-shadow: 0 0 0 2px rgba(75, 190, 207, 0.35);
+}
+
+.toolkit-palette__item.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toolkit-palette__swatch {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toolkit-palette__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolkit-palette__name {
+  font-weight: 600;
+  font-size: 13px;
+  color: #2f1f34;
+}
+
+.toolkit-palette__sub,
+.toolkit-palette__rem {
+  font-size: 11.5px;
+  color: #63536b;
+}
+
+.toolkit-palette__hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #63536b;
+}
+
+.toolkit-canvas-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.toolkit-svg {
+  width: 100%;
+  height: auto;
+  min-height: 360px;
+  max-height: 540px;
+  display: block;
+  fill: none;
+  stroke: none;
+  stroke-width: 0;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+  border-radius: 14px;
+  border: 1px solid #dcd4e2;
+  background: #ffffff;
+  user-select: none;
+  touch-action: none;
+}
+
+.toolkit-svg text {
+  stroke: none;
+  stroke-width: 0;
+}
+
+.toolkit-svg__bg {
+  fill: #fcfbfd;
+  stroke: #d7cede;
+  stroke-width: 0.04;
+}
+
+.toolkit-svg__grid line {
+  stroke: #eae4ef;
+  stroke-width: 0.03;
+}
+
+.toolkit-svg__grid line.is-axis {
+  stroke: #b5a7be;
+  stroke-width: 0.06;
+}
+
+.toolkit-svg__axis-label {
+  fill: #7f7087;
+  font-size: 0.34px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.toolkit-dropzone {
+  cursor: pointer;
+}
+
+.toolkit-dropzone__ring {
+  fill: rgba(75, 190, 207, 0.08);
+  stroke: #7f7087;
+  stroke-width: 0.06;
+  stroke-dasharray: 0.16 0.12;
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.toolkit-dropzone:hover .toolkit-dropzone__ring,
+.toolkit-dropzone.is-hovered .toolkit-dropzone__ring {
+  fill: rgba(75, 190, 207, 0.28);
+  stroke: #004278;
+  stroke-width: 0.1;
+  stroke-dasharray: none;
+}
+
+.toolkit-dropzone.is-occupied .toolkit-dropzone__ring {
+  fill: rgba(0, 66, 120, 0.12);
+  stroke: #004278;
+  stroke-dasharray: none;
+}
+
+.toolkit-dropzone.is-disabled {
+  cursor: not-allowed;
+}
+
+.toolkit-dropzone.is-disabled .toolkit-dropzone__ring {
+  fill: rgba(196, 81, 71, 0.08);
+  stroke: #c45147;
+}
+
+.toolkit-primitive--draggable {
+  cursor: grab;
+}
+
+.toolkit-primitive--draggable:active {
+  cursor: grabbing;
+}
+
+.toolkit-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #5a4b62;
+}
+
+.toolkit-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toolkit-legend__dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.toolkit-legend__dot--square {
+  border-radius: 2px;
+}
+
+.toolkit-legend__dot--sector {
+  border-radius: 0 11px 0 0;
+}
+
+.toolkit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toolkit-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid #cfc4d8;
+  background: #ffffff;
+  color: #2f1f34;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.toolkit-btn:hover:not(:disabled) {
+  background: #f5f1f8;
+  border-color: #004278;
+}
+
+.toolkit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toolkit-btn--primary {
+  background: #004278;
+  border-color: #004278;
+  color: #ffffff;
+}
+
+.toolkit-btn--primary:hover:not(:disabled) {
+  background: #005499;
+  border-color: #005499;
+}

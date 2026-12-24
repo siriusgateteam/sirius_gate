@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     yandex_ai_base_url: str = 'https://ai.api.cloud.yandex.net/v1'
     yandex_ai_timeout_seconds: int = Field(default=20, ge=1, le=120)
     yandex_ai_max_parallel_requests: int = Field(default=8, ge=1, le=64)
+    plugins_dir: str | None = None
+    plugin_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30.0)
     cors_origins: str = (
         'http://localhost:5173,http://127.0.0.1:5173,'
         'http://localhost:4173,http://127.0.0.1:4173,'

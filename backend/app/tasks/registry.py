@@ -46,10 +46,37 @@ FAMILY_MODULES = (
     classic_math,
 )
 FAMILIES: dict[str, TaskFamily] = {module.FAMILY.key: module.FAMILY for module in FAMILY_MODULES}
+BUILTIN_FAMILIES: frozenset[str] = frozenset(FAMILIES)
 ALIASES: dict[str, str] = {}
 for family in FAMILIES.values():
     for alias in (family.key, *family.aliases):
         ALIASES[alias.casefold()] = family.key
+
+
+def register_family(family: TaskFamily) -> None:
+    """Подключить внешнее семейство (плагин) без изменения встроенных семейств ядра."""
+
+    if family.key in BUILTIN_FAMILIES:
+        raise ValueError(f'Cannot override built-in task family: {family.key!r}')
+    FAMILIES[family.key] = family
+    for alias in (family.key, *family.aliases):
+        key = alias.casefold()
+        if key not in ALIASES or ALIASES[key] == family.key:
+            ALIASES[key] = family.key
+
+
+def unregister_family(key: str) -> None:
+    """Отключить ранее подключённое плагинное семейство."""
+
+    if key in BUILTIN_FAMILIES:
+        raise ValueError(f'Cannot unregister built-in task family: {key!r}')
+    removed = FAMILIES.pop(key, None)
+    if removed is None:
+        return
+    for alias in (removed.key, *removed.aliases):
+        norm = alias.casefold()
+        if ALIASES.get(norm) == removed.key:
+            ALIASES.pop(norm, None)
 
 
 def resolve_family(name: object) -> str | None:

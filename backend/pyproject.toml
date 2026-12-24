@@ -27,7 +27,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app"]
+packages = ["app", "sirius_gate_toolkit"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
