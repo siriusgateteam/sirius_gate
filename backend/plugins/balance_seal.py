@@ -26,9 +26,18 @@ from sirius_gate_toolkit import (
 
 DISTANCES = (5, 1, 3, 4)
 DISTANCE_PROFILES = (
-    DISTANCES, (6, 1, 3, 5), (6, 2, 4, 5), (7, 1, 4, 6), (7, 2, 4, 6),
-    (8, 1, 5, 7), (8, 2, 5, 7), (6, 1, 4, 5), (7, 2, 5, 6), (8, 2, 6, 7),
-    (9, 2, 6, 8), (10, 2, 7, 9),
+    DISTANCES,
+    (6, 1, 3, 5),
+    (6, 2, 4, 5),
+    (7, 1, 4, 6),
+    (7, 2, 4, 6),
+    (8, 1, 5, 7),
+    (8, 2, 5, 7),
+    (6, 1, 4, 5),
+    (7, 2, 5, 6),
+    (8, 2, 6, 7),
+    (9, 2, 6, 8),
+    (10, 2, 7, 9),
 )
 SECTIONS = (
     ('examples', 'Примеры с ответами'),
@@ -100,7 +109,7 @@ def _control_weights(
     if difficulty in (1, 2, 4, 5):
         options.sort(key=lambda weights: _moment_gap(weights, distances), reverse=difficulty <= 2)
         fraction = 4 if difficulty in (1, 5) else 2
-        options = options[:max(1, len(options) // fraction)]
+        options = options[: max(1, len(options) // fraction)]
     return rng.choice(options)
 
 
@@ -114,10 +123,7 @@ def _signature(weights: list[int], distances: tuple[int, ...] = DISTANCES) -> in
 
 def _truth_table(rule_index: int, inverted: bool = False, order=(0, 1, 2)) -> list[int]:
     rule = RULES[rule_index][1]
-    return [
-        int(rule(*(bool(code & (4 >> feature)) for feature in order)) != inverted)
-        for code in range(8)
-    ]
+    return [int(rule(*(bool(code & (4 >> feature)) for feature in order)) != inverted) for code in range(8)]
 
 
 def _selected_labels(public_state: State) -> dict[str, int]:
@@ -144,29 +150,45 @@ def _model_cards(cards: list[State], *, include_label: bool) -> list[State]:
 def _card_primitives(card: State, x: float, y: float, distances: tuple[int, ...]) -> list:
     card_id = card['id']
     verdict = card.get('label')
-    label = card_id if verdict is None else f"{card_id} · {'Печать' if verdict else 'Отклонено'}"
+    label = card_id if verdict is None else f'{card_id} · {"Печать" if verdict else "Отклонено"}'
     ink = '#276041' if verdict == 1 else '#903e48' if verdict == 0 else '#47324d'
     background = '#eaf7ed' if verdict == 1 else '#f9eded' if verdict == 0 else '#f5f0f7'
     origin = x + 3.9
     primitives = [
-        PolygonPrimitive(f'{card_id}-card', ((x, y), (x + 7.6, y), (x + 7.6, y + 4.12), (x, y + 4.12)),
-                         fill=background, stroke='#d5c6db', stroke_width=0.045),
+        PolygonPrimitive(
+            f'{card_id}-card',
+            ((x, y), (x + 7.6, y), (x + 7.6, y + 4.12), (x, y + 4.12)),
+            fill=background,
+            stroke='#d5c6db',
+            stroke_width=0.045,
+        ),
         TextPrimitive(f'{card_id}-title', x + 3.8, y + 0.43, label, 0.47, ink, weight='bold'),
         LinePrimitive(f'{card_id}-beam', x + 0.44, y + 2.12, x + 7.05, y + 2.12, stroke='#785682'),
-        PolygonPrimitive(f'{card_id}-pivot', ((origin, y + 2.14), (origin - 0.34, y + 2.86),
-                                             (origin + 0.34, y + 2.86)),
-                         fill='#d7c8dd', stroke='#785682'),
+        PolygonPrimitive(
+            f'{card_id}-pivot',
+            ((origin, y + 2.14), (origin - 0.34, y + 2.86), (origin + 0.34, y + 2.86)),
+            fill='#d7c8dd',
+            stroke='#785682',
+        ),
     ]
     for index, (distance, weight) in enumerate(zip(distances, card['weights'], strict=True)):
         position = x + (0.95, 2.45, 5.2, 6.65)[index]
         prefix = f'{card_id}-{index}'
-        shape = ((position - 0.26, y + 1.21), (position + 0.26, y + 1.21),
-                 (position + 0.26, y + 2.03), (position - 0.26, y + 2.03))
-        primitives.extend((
-            PolygonPrimitive(f'{prefix}-weight', shape, fill='#d9edf4', stroke='#417385', stroke_width=0.045),
-            TextPrimitive(f'{prefix}-mass', position, y + 1.61, f'{weight} кг', 0.40, weight='bold'),
-            TextPrimitive(f'{prefix}-distance', position, y + 2.59, f'{distance} см', 0.36),
-        ))
+        shape = (
+            (position - 0.26, y + 1.21),
+            (position + 0.26, y + 1.21),
+            (position + 0.26, y + 2.03),
+            (position - 0.26, y + 2.03),
+        )
+        primitives.extend(
+            (
+                PolygonPrimitive(
+                    f'{prefix}-weight', shape, fill='#d9edf4', stroke='#417385', stroke_width=0.045
+                ),
+                TextPrimitive(f'{prefix}-mass', position, y + 1.61, f'{weight} кг', 0.40, weight='bold'),
+                TextPrimitive(f'{prefix}-distance', position, y + 2.59, f'{distance} см', 0.36),
+            )
+        )
     return primitives
 
 
@@ -213,8 +235,7 @@ class BalanceSealPlugin(TaskPlugin):
         shown = [rng.choice(pool) for pool in pools]
 
         control_weights = {
-            code: _control_weights(pools[code], shown[code], difficulty, rng, distances)
-            for code in controls
+            code: _control_weights(pools[code], shown[code], difficulty, rng, distances) for code in controls
         }
         example_weights = [(shown[code], truth[code]) for code in examples]
         extras = [
@@ -242,8 +263,7 @@ class BalanceSealPlugin(TaskPlugin):
             ],
             'probes': [{'id': f'P{i}', 'weights': shown[code]} for i, code in enumerate(probes, 1)],
             'controls': [
-                {'id': f'C{i}', 'weights': control_weights[code]}
-                for i, code in enumerate(controls, 1)
+                {'id': f'C{i}', 'weights': control_weights[code]} for i, code in enumerate(controls, 1)
             ],
         }
         private = {
@@ -253,16 +273,23 @@ class BalanceSealPlugin(TaskPlugin):
             'probe_labels': {f'P{i}': truth[code] for i, code in enumerate(probes, 1)},
             'answers': [truth[code] for code in controls],
         }
-        return GeneratedVariant(PROMPT, public, private, 'На каждой контрольной карточке выберите «Отклонить» или «Печать».')
+        return GeneratedVariant(
+            PROMPT, public, private, 'На каждой контрольной карточке выберите «Отклонить» или «Печать».'
+        )
 
     def validate_variant(self, variant: GeneratedVariant, difficulty: int) -> VariantValidation:
         public, private = variant.public_state, variant.private_state
         distances = tuple(public.get('distances', DISTANCES))
         observed = public['examples'] + public['probes']
-        truths = _truth_table(private['rule_index'], private.get('inverted', False), private.get('feature_order', (0, 1, 2)))
-        labels_valid = all(card['label'] == truths[_signature(card['weights'], distances)] for card in public['examples'])
+        truths = _truth_table(
+            private['rule_index'], private.get('inverted', False), private.get('feature_order', (0, 1, 2))
+        )
+        labels_valid = all(
+            card['label'] == truths[_signature(card['weights'], distances)] for card in public['examples']
+        )
         labels_valid &= all(
-            'label' not in card and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'], distances)]
+            'label' not in card
+            and private['probe_labels'].get(card['id']) == truths[_signature(card['weights'], distances)]
             for card in public['probes']
         )
         expected = [truths[_signature(card['weights'], distances)] for card in public['controls']]
@@ -272,7 +299,8 @@ class BalanceSealPlugin(TaskPlugin):
             and {card['label'] for card in public['examples']} == {0, 1}
             and {_signature(card['weights'], distances) for card in observed} == set(range(8))
             and len({tuple(card['weights']) for card in observed + public['controls']}) == len(observed) + 8
-            and sorted(_signature(card['weights'], distances) for card in public['controls']) == list(range(8))
+            and sorted(_signature(card['weights'], distances) for card in public['controls'])
+            == list(range(8))
             and all('label' not in card for card in public['controls'])
             and expected == private['answers']
             and len(set(expected)) == 2
@@ -288,8 +316,13 @@ class BalanceSealPlugin(TaskPlugin):
             normalized = ''.join(answer.split())
         expected = private_state['answers']
         if len(normalized) != len(expected) or any(symbol not in '01' for symbol in normalized):
-            return AnswerCheckResult(False, 0, 'Выберите метку на каждой контрольной карточке C1–C8.',
-                                     reason='bad_format', should_finalize=False)
+            return AnswerCheckResult(
+                False,
+                0,
+                'Выберите метку на каждой контрольной карточке C1–C8.',
+                reason='bad_format',
+                should_finalize=False,
+            )
         correct_count = sum(int(symbol) == label for symbol, label in zip(normalized, expected, strict=True))
         return AnswerCheckResult(
             correct_count == len(expected),
@@ -297,8 +330,9 @@ class BalanceSealPlugin(TaskPlugin):
             f'Верных меток: {correct_count} из {len(expected)}.',
         )
 
-    def apply_action(self, action_type: str, payload: State, public_state: State,
-                     private_state: State) -> PluginActionResult:
+    def apply_action(
+        self, action_type: str, payload: State, public_state: State, private_state: State
+    ) -> PluginActionResult:
         if action_type == 'probe':
             code = str(payload.get('probe', '')).strip().upper()
         elif action_type == 'apply_op':
@@ -314,23 +348,28 @@ class BalanceSealPlugin(TaskPlugin):
             return super().apply_action(action_type, payload, public_state, private_state)
         probe = next((card for card in public_state['probes'] if card['id'] == code), None)
         if probe is None or 'label' in probe:
-            return PluginActionResult(public_state, private_state, False, 'invalid_probe',
-                                      'Выберите ещё не открытую пробу.')
+            return PluginActionResult(
+                public_state, private_state, False, 'invalid_probe', 'Выберите ещё не открытую пробу.'
+            )
         verdict = private_state['probe_labels'][code]
-        probes = [dict(card, label=verdict) if card['id'] == code else card for card in public_state['probes']]
-        message = f"{code} — {'печать' if verdict else 'отклонено'}."
-        return PluginActionResult(dict(public_state, probes=probes), private_state, True, 'checked', message, code)
+        probes = [
+            dict(card, label=verdict) if card['id'] == code else card for card in public_state['probes']
+        ]
+        message = f'{code} — {"печать" if verdict else "отклонено"}.'
+        return PluginActionResult(
+            dict(public_state, probes=probes), private_state, True, 'checked', message, code
+        )
 
     def _mark_control(self, item: str, zone: str, public: State, private: State) -> PluginActionResult:
         label = int(item[-1])
         card_id = next(
-            (card['id'] for card in public['controls'] if zone == f"mark-{card['id']}-{label}"), None
+            (card['id'] for card in public['controls'] if zone == f'mark-{card["id"]}-{label}'), None
         )
         choices = _selected_labels(public)
         if card_id is None or choices.get(card_id) == label:
             return PluginActionResult(public, private, False, 'invalid_mark', 'Выберите другую метку.')
         updated = {**choices, card_id: label}
-        message = f"{card_id} — {'печать' if label else 'отклонить'}."
+        message = f'{card_id} — {"печать" if label else "отклонить"}.'
         return PluginActionResult(dict(public, choices=updated), private, True, 'marked', message, zone)
 
     def get_display(self, public_state: State) -> SceneDescriptor:
@@ -353,16 +392,30 @@ class BalanceSealPlugin(TaskPlugin):
                 primitives.extend(_card_primitives(card, left, top, distances))
                 code = card['id']
                 if group == 'probes' and 'label' not in card:
-                    zones.append(DropZone(f'probe-{code}', left + 3.8, height - top - 3.52,
-                                          radius=1.65, label='Сделать пробу', accept_groups=(code,)))
+                    zones.append(
+                        DropZone(
+                            f'probe-{code}',
+                            left + 3.8,
+                            height - top - 3.52,
+                            radius=1.65,
+                            label='Сделать пробу',
+                            accept_groups=(code,),
+                        )
+                    )
                 if group == 'controls':
                     for label, text in enumerate(('Отклонить', 'Печать')):
                         selected = choices.get(code) == label
-                        zones.append(DropZone(
-                            f'mark-{code}-{label}', left + 2.0 + label * 3.6, height - top - 3.52,
-                            radius=1.55, label=f'✓ {text}' if selected else text,
-                            accept_groups=(f'mark-{label}',), disabled=selected,
-                        ))
+                        zones.append(
+                            DropZone(
+                                f'mark-{code}-{label}',
+                                left + 2.0 + label * 3.6,
+                                height - top - 3.52,
+                                radius=1.55,
+                                label=f'✓ {text}' if selected else text,
+                                accept_groups=(f'mark-{label}',),
+                                disabled=selected,
+                            )
+                        )
 
         # Координаты карточек заданы сверху вниз, ось Toolkit направлена вверх.
         canvas = []
@@ -384,8 +437,10 @@ class BalanceSealPlugin(TaskPlugin):
             palette=(
                 PaletteItem('mark-0', 'Отклонить', '', '', drag_group='mark-0'),
                 PaletteItem('mark-1', 'Печать', '', '', drag_group='mark-1'),
-                *(PaletteItem(card['id'], f"Проба {card['id']}", '', card['id'], drag_group=card['id'])
-                  for card in remaining),
+                *(
+                    PaletteItem(card['id'], f'Проба {card["id"]}', '', card['id'], drag_group=card['id'])
+                    for card in remaining
+                ),
             ),
             drop_zones=tuple(zones),
             counters=(
