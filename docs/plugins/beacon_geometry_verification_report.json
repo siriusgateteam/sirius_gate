@@ -1,0 +1,47 @@
+{
+  "source_name": "beacon_geometry.py",
+  "passed": true,
+  "plugin_name": "beacon_geometry",
+  "plugin_version": "1.0.0",
+  "plugin_author": "Команда ИТ-специалитета Университета «Сириус»",
+  "toolkit_version": "1.0",
+  "platform_toolkit_version": "1.0",
+  "error_count": 0,
+  "warning_count": 0,
+  "issues": [],
+  "checks": {
+    "static_security_ast": {
+      "passed": true,
+      "detail": "Запрещённых импортов, I/O и браузерного кода нет"
+    },
+    "module_load": {
+      "passed": true,
+      "detail": "Модуль загружен, версия toolkit 1.0"
+    },
+    "metadata_and_version": {
+      "passed": true,
+      "detail": "beacon_geometry v1.0.0 (toolkit 1.0)"
+    },
+    "determinism_levels_1_5": {
+      "passed": true,
+      "detail": "Проверено вариантов: 25 (уровни 1–5)"
+    },
+    "variant_validation": {
+      "passed": true,
+      "detail": "Все сгенерированные варианты прошли validate_variant"
+    },
+    "declarative_display": {
+      "passed": true,
+      "detail": "Используемые примитивы: arc, circle, ellipse, line, point, polygon, sector, text"
+    },
+    "model_context_isolation": {
+      "passed": true,
+      "detail": "Скрытые параметры и эталон не передаются участнику и БЯМ"
+    },
+    "answer_evaluation": {
+      "passed": true,
+      "detail": "Эталонные ответы приняты, некорректные отклонены"
+    }
+  },
+  "duration_ms": 976
+}

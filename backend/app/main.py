@@ -11,6 +11,7 @@ from .ai import provider_from_settings
 from .api import router
 from .config import Settings, get_settings
 from .database import Database
+from .toolkit_bridge import PluginManager
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -18,12 +19,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     is_production = resolved_settings.environment.casefold() == 'production'
     database = Database(resolved_settings.database_url)
     ai_provider = provider_from_settings(resolved_settings)
+    plugin_manager = PluginManager(
+        resolved_settings.plugins_dir, timeout_seconds=resolved_settings.plugin_timeout_seconds
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if not is_production:
             database.create_schema()
+        if resolved_settings.plugins_dir:
+            plugin_manager.sync_directory()
         yield
+        plugin_manager.unload_all()
         if ai_provider is not None:
             ai_provider.close()
         database.dispose()
@@ -50,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = resolved_settings
     application.state.database = database
     application.state.ai_provider = ai_provider
+    application.state.plugin_manager = plugin_manager
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.parsed_cors_origins,
