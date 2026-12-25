@@ -18,6 +18,7 @@ import {
   type TaskCommand,
   type TaskKind,
 } from "./kind";
+import { BalanceCards, parseBalanceCards, type BalanceCardsState } from "./balanceCards";
 import "./toolkitCanvas.css";
 
 export type ToolkitBounds = {
@@ -225,6 +226,8 @@ export type ToolkitCanvasPublicState = {
   responseHint: string;
   scene: ToolkitSceneDescriptor;
   pluginMeta?: ToolkitPluginMeta;
+  balanceCards?: BalanceCardsState;
+  gameWinner?: string;
 };
 
 function parsePrimitive(raw: unknown): ToolkitPrimitive | null {
@@ -603,6 +606,8 @@ function parseToolkitCanvasState(
       extraMeta: readStringList(rawScene.extraMeta ?? rawScene.extra_meta),
     },
     pluginMeta,
+    balanceCards: pluginMeta?.name === "balance_seal" ? parseBalanceCards(state) : undefined,
+    gameWinner: pluginMeta?.name === "game_theory" ? readString(state, "winner") : undefined,
   };
 }
 
@@ -671,11 +676,18 @@ function ToolkitCanvasScene({
   const [dragSession, setDragSession] = useState<DragSession | null>(null);
   const [hoverZoneId, setHoverZoneId] = useState<string | null>(null);
 
+  const isGame = state.pluginMeta?.name === "game_theory";
+  const gamePoints = scene.primitives.filter((primitive) => primitive.type === "point");
+  const minY = isGame && gamePoints.length
+    ? Math.min(...gamePoints.map((point) => point.y)) - 0.75
+    : scene.bounds.minY;
+  const hoverMove = isGame ? scene.dropZones.find((zone) => zone.id === hoverZoneId) : undefined;
+  const highlightedCells = new Set(hoverMove?.label.split(" + ") ?? []);
   const width = Math.max(1, scene.bounds.maxX - scene.bounds.minX);
-  const height = Math.max(1, scene.bounds.maxY - scene.bounds.minY);
+  const height = Math.max(1, scene.bounds.maxY - minY);
   const pad = Math.max(width, height) * 0.08;
-  const flipY = (y: number) => scene.bounds.maxY + scene.bounds.minY - y;
-  const unflipY = (svgY: number) => scene.bounds.maxY + scene.bounds.minY - svgY;
+  const flipY = (y: number) => scene.bounds.maxY + minY - y;
+  const unflipY = (svgY: number) => scene.bounds.maxY + minY - svgY;
 
   const activePaletteItem =
     scene.palette.find(
@@ -693,7 +705,7 @@ function ToolkitCanvasScene({
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const vbMinX = scene.bounds.minX - pad;
-    const vbMinY = scene.bounds.minY - pad;
+    const vbMinY = minY - pad;
     const vbW = width + pad * 2;
     const vbH = height + pad * 2;
     const scale = Math.min(rect.width / vbW, rect.height / vbH);
@@ -835,13 +847,25 @@ function ToolkitCanvasScene({
     }
   }
 
+  const hasCardActions =
+    scene.commands.includes("probe") ||
+    (!scene.supportsDragDrop && scene.commands.includes("op"));
+
   function handleZoneClick(zone: ToolkitDropZone) {
     if (!canAct || zone.disabled) return;
     if (zone.occupiedBy) {
       onCommand(`/op remove:${zone.occupiedBy}`);
       return;
     }
-    if (activePaletteItem) {
+    if (hasCardActions) {
+      const eligible = scene.palette.filter(
+        (item) => !item.disabled && zone.acceptGroups.includes(item.dragGroup),
+      );
+      const item =
+        eligible.find((candidate) => candidate.id === activePaletteItem?.id) ??
+        (eligible.length === 1 ? eligible[0] : undefined);
+      if (item) onCommand(`/op drop:${item.id}:${zone.id}`);
+    } else if (activePaletteItem) {
       onCommand(`/op drop:${activePaletteItem.id}:${zone.id}`);
     }
   }
@@ -880,8 +904,8 @@ function ToolkitCanvasScene({
         </div>
       )}
 
-      <div className="toolkit-workspace">
-        {scene.palette.length > 0 && (
+      <div className={isGame ? "toolkit-workspace toolkit-workspace--game" : hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
+        {scene.palette.length > 0 && (scene.supportsDragDrop || !hasCardActions) && (
           <aside className="toolkit-palette" aria-label="Палитра объектов">
             <div className="toolkit-palette__title">
               Перетащите на узел поля
@@ -939,9 +963,9 @@ function ToolkitCanvasScene({
           <svg
             ref={svgRef}
             className="toolkit-svg"
-            viewBox={`${scene.bounds.minX - pad} ${scene.bounds.minY - pad} ${width + pad * 2} ${height + pad * 2}`}
+            viewBox={`${scene.bounds.minX - pad} ${minY - pad} ${width + pad * 2} ${height + pad * 2}`}
             style={{ aspectRatio: `${width + pad * 2} / ${height + pad * 2}` }}
-            role="img"
+            role={hasCardActions ? "group" : "img"}
             aria-label={scene.title}
             onDragOver={handleCanvasDragOver}
             onDragLeave={() => setHoverZoneId(null)}
@@ -1002,7 +1026,7 @@ function ToolkitCanvasScene({
             )}
 
             {/* Зоны приёмки drag-and-drop */}
-            {scene.dropZones.map((zone) => {
+            {!hasCardActions && scene.dropZones.map((zone) => {
               const hovered = hoverZoneId === zone.id;
               return (
                 <g
@@ -1174,9 +1198,9 @@ function ToolkitCanvasScene({
                         cx={prim.x}
                         cy={cySvg}
                         r={prim.radius}
-                        fill={prim.fill}
+                        fill={prim.tooltip && highlightedCells.has(prim.tooltip) ? "#fde9ad" : prim.fill}
                         stroke={prim.stroke}
-                        strokeWidth={prim.strokeWidth}
+                        strokeWidth={prim.tooltip && highlightedCells.has(prim.tooltip) ? 0.11 : prim.strokeWidth}
                       >
                         {prim.tooltip && <title>{prim.tooltip}</title>}
                       </circle>
@@ -1215,6 +1239,73 @@ function ToolkitCanvasScene({
                   );
                 }
               }
+            })}
+
+            {isGame && scene.dropZones.map((zone) => {
+              const endpoints = zone.label.split(" + ").map(
+                (label) => gamePoints.find((point) => point.tooltip === label),
+              );
+              if (endpoints.length !== 2 || !endpoints[0] || !endpoints[1]) return null;
+              const [first, second] = endpoints;
+              const dx = second.x - first.x;
+              const dy = second.y - first.y;
+              const length = Math.hypot(dx, dy);
+              if (!length) return null;
+              const trim = Math.min(0.47 / length, 0.3);
+              const segment = {
+                x1: first.x + dx * trim,
+                x2: second.x - dx * trim,
+                y1: flipY(first.y + dy * trim),
+                y2: flipY(second.y - dy * trim),
+              };
+              const enabled = canAct && !zone.disabled;
+              return (
+                <g key={zone.id} className="toolkit-game-link" role="button"
+                  tabIndex={enabled ? 0 : -1} aria-disabled={!enabled}
+                  aria-label={`Занять ${zone.label}`}
+                  onPointerEnter={() => setHoverZoneId(zone.id)}
+                  onPointerLeave={() => setHoverZoneId(null)}
+                  onFocus={() => setHoverZoneId(zone.id)}
+                  onBlur={() => setHoverZoneId(null)}
+                  onClick={() => handleZoneClick(zone)}
+                  onKeyDown={(event) => {
+                    if (enabled && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      handleZoneClick(zone);
+                    }
+                  }}>
+                  <title>{zone.label}</title>
+                  <line {...segment} className="toolkit-game-link__target" />
+                  <line {...segment} className="toolkit-game-link__line" />
+                </g>
+              );
+            })}
+
+            {hasCardActions && !isGame && scene.dropZones.map((zone) => {
+              const enabled = canAct && !zone.disabled;
+              const y = flipY(zone.y);
+              return (
+                <g
+                  key={zone.id}
+                  className={`toolkit-card-action${zone.disabled ? " is-selected" : ""}${hoverZoneId === zone.id ? " is-hovered" : ""}`}
+                  role="button"
+                  tabIndex={enabled ? 0 : -1}
+                  aria-disabled={!enabled}
+                  aria-label={`${zone.id.replace(/^(probe|mark)-/, "").split("-")[0]} · ${zone.label}`}
+                  onClick={() => handleZoneClick(zone)}
+                  onKeyDown={(event) => {
+                    if (enabled && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      handleZoneClick(zone);
+                    }
+                  }}
+                >
+                  <rect x={zone.x - zone.radius} y={y - 0.39} width={zone.radius * 2} height={0.78} rx={0.22} />
+                  <text x={zone.x} y={y} textAnchor="middle" dominantBaseline="central" pointerEvents="none">
+                    {zone.label}
+                  </text>
+                </g>
+              );
             })}
 
             {/* Призрак перетаскиваемого объекта на холсте */}
@@ -1256,6 +1347,34 @@ function ToolkitCanvasScene({
                 </span>
               ))}
             </div>
+          )}
+
+          {isGame && (
+            <section className="toolkit-game-moves" aria-label="Ходы">
+              <strong role="status">
+                {state.gameWinner === "participant" ? "Вы выиграли" :
+                  state.gameWinner === "robot" ? "Вы проиграли" : "Нажмите на сплошную линию"}
+              </strong>
+              {!state.gameWinner && <small>Пунктир — линия недоступна, потому что одна из клеток уже занята или закрыта.</small>}
+              {scene.dropZones.length > 0 && (
+                <details>
+                  <summary>Список ходов</summary>
+                  <div className="toolkit-game-moves__list">
+                  {scene.dropZones.map((zone) => (
+                    <button key={zone.id} type="button" className="toolkit-btn"
+                      aria-label={`Занять ${zone.label}`} aria-disabled={!canAct}
+                      onPointerEnter={() => setHoverZoneId(zone.id)}
+                      onPointerLeave={() => setHoverZoneId(null)}
+                      onFocus={() => setHoverZoneId(zone.id)}
+                      onBlur={() => setHoverZoneId(null)}
+                      onClick={() => handleZoneClick(zone)}>
+                      {zone.label}
+                    </button>
+                  ))}
+                  </div>
+                </details>
+              )}
+            </section>
           )}
 
           <div className="toolkit-actions">
@@ -1300,25 +1419,34 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   defaultResponseHint: "/answer done",
   parse: parseToolkitCanvasState,
   renderScene: ({ state, canAct, onCommand }) => (
-    <ToolkitCanvasScene state={state} canAct={canAct} onCommand={onCommand} />
+    state.balanceCards ? (
+      <BalanceCards board={state.balanceCards} scene={state.scene} canAct={canAct} onCommand={onCommand} />
+    ) : (
+      <ToolkitCanvasScene state={state} canAct={canAct} onCommand={onCommand} />
+    )
   ),
   commands: ({ state }) => state.scene.commands,
   statement: ({ state }) => ({
-    heading: state.pluginMeta?.title || state.scene.title,
+    heading: state.pluginMeta?.name === "game_theory" ? state.scene.title : state.pluginMeta?.title || state.scene.title,
   }),
-  answerGuide: ({ state }) => (
-    <>
-      Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
-      отправьте его командой <code>{state.scene.answerHint}</code>.
-    </>
-  ),
+  answerGuide: ({ state }) =>
+    state.scene.commands.includes("probe") ? (
+      <>Поставьте метку на каждой контрольной карточке и нажмите «Сдать ответ».</>
+    ) : !state.scene.supportsDragDrop ? (
+      <>{state.scene.answerHint}</>
+    ) : (
+      <>
+        Соберите решение на интерактивной сцене перетаскиванием (drag-and-drop) и
+        отправьте его командой <code>{state.scene.answerHint}</code>.
+      </>
+    ),
   commandGuide: ({ state }) => {
     const cmds = state.scene.commands;
-    if (cmds.length === 0) return null;
+    if (cmds.length === 0 || (!state.scene.supportsDragDrop && !cmds.includes("probe"))) return null;
     return (
       <>
         Доступные команды:{" "}
-        {cmds.includes("op") && <code>/op drop:ОБЪЕКТ:УЗЕЛ</code>}{" "}
+        {cmds.includes("probe") ? <code>/test P1</code> : cmds.includes("op") && <code>/op drop:ОБЪЕКТ:УЗЕЛ</code>}{" "}
         {cmds.includes("undo") && <code>/undo</code>}{" "}
         {cmds.includes("reset") && <code>/reset</code>}.
       </>
@@ -1354,7 +1482,7 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
         command: "/reset",
       });
     }
-    if (state.scene.canSubmit) {
+    if (state.scene.canSubmit && !state.scene.commands.includes("probe")) {
       actions.push({
         label: state.scene.submitLabel,
         ariaLabel: state.scene.submitLabel,

@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from app.task_support.family import FamilyCard, State, TaskFamily, Transition
+from app.task_support.family import FamilyCard, State, TaskFamily, Transition, Variant
 from app.tasks.registry import BUILTIN_FAMILIES, register_family, unregister_family
 from sirius_gate_toolkit import (
     DEFAULT_PLUGIN_TIMEOUT_SECONDS,
@@ -199,11 +199,17 @@ def plugin_to_family(
         },
         readable_versions=meta.readable_versions,
         aliases=meta.aliases,
+        sub_kinds=tuple(key for key, _, _ in meta.variants),
         tracks_first_action=True,
         reference_answer=_reference_answer,
         debug_details=_debug_details,
         ai_context=_ai_context,
-        card=FamilyCard(title=meta.title, description=meta.description, weight=meta.default_weight),
+        card=FamilyCard(
+            title=meta.title,
+            description=meta.description,
+            weight=meta.default_weight,
+            variants={key: Variant(title, description) for key, title, description in meta.variants},
+        ),
     )
 
 

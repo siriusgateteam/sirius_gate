@@ -29,6 +29,7 @@ class PluginMeta:
     readable_versions: tuple[str, ...] = ()
     default_weight: int = 10
     aliases: tuple[str, ...] = ()
+    variants: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)

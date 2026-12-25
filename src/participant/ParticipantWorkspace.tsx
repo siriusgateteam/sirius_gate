@@ -347,6 +347,15 @@ export function ParticipantWorkspace({
             onCommand={(command) => void runCommand(command)}
             key={task.id}
           />
+          {task.status === "answered" && (task.family === "balance_seal" || task.family === "game_theory") && (
+            <div className="participant-task__completion">
+              {task.family === "balance_seal" && <strong role="status">Ответ принят</strong>}
+              <button type="button" className="toolkit-btn toolkit-btn--primary" disabled={isBusy}
+                onClick={() => void runCommand("/next")}>
+                Следующая задача
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

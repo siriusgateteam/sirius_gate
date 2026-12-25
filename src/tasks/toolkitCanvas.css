@@ -300,3 +300,247 @@
   background: #005499;
   border-color: #005499;
 }
+
+.toolkit-workspace--probes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.toolkit-workspace--probes .toolkit-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+}
+
+.toolkit-workspace--probes .toolkit-palette__title,
+.toolkit-workspace--probes .toolkit-palette__hint {
+  grid-column: 1 / -1;
+}
+
+.toolkit-workspace--probes .toolkit-canvas-shell {
+  overflow-x: auto;
+}
+
+.toolkit-workspace--probes .toolkit-svg {
+  min-width: 560px;
+}
+
+.toolkit-card-action rect {
+  fill: #fff;
+  stroke: #8d7098;
+  stroke-width: 0.06;
+}
+
+.toolkit-card-action text {
+  fill: #48304d;
+  font-size: 0.38px;
+  font-weight: 700;
+}
+
+.toolkit-card-action[aria-disabled="false"] {
+  cursor: pointer;
+}
+
+.toolkit-card-action[aria-disabled="false"]:hover rect,
+.toolkit-card-action:focus-visible rect,
+.toolkit-card-action.is-hovered rect {
+  fill: #ece0f1;
+  stroke: #61466b;
+  stroke-width: 0.1;
+}
+
+.toolkit-card-action.is-selected rect {
+  fill: #e2f4eb;
+  stroke: #529576;
+}
+
+.toolkit-workspace--probes .toolkit-svg {
+  max-height: none;
+}
+
+.toolkit-workspace--game {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.toolkit-workspace--game .toolkit-svg {
+  min-height: 0;
+  max-height: 340px;
+  touch-action: auto;
+}
+
+.toolkit-game-moves {
+  display: grid;
+  gap: 8px;
+}
+
+.toolkit-game-moves__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.balance-field {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.balance-field h3 {
+  margin: 0 0 8px;
+  color: #48304d;
+  font-size: 15px;
+}
+
+.balance-field__help {
+  padding: 10px 12px;
+  border: 1px solid #dfd7e5;
+  border-radius: 10px;
+  background: #faf8fc;
+}
+
+.balance-field__help summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.balance-field__help p {
+  margin: 8px 0 0;
+}
+
+.balance-field__progress {
+  font-size: 14px;
+  font-weight: 650;
+  color: #48304d;
+}
+
+.balance-field__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 8px;
+}
+
+.balance-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #ded5e3;
+  border-radius: 10px;
+  background: #faf8fc;
+}
+
+.balance-card--yes {
+  background: #eef7f1;
+  border-color: #b6d5c2;
+}
+
+.balance-card--no {
+  background: #fbf0ef;
+  border-color: #e2c1bf;
+}
+
+.balance-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.balance-scale__loads,
+.balance-scale__distances {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  text-align: center;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.balance-scale__loads strong {
+  border-radius: 4px;
+  background: #daedf3;
+  padding: 5px 1px;
+}
+
+.balance-scale__beam {
+  border-top: 2px solid #805e89;
+  height: 14px;
+  position: relative;
+}
+
+.balance-scale__beam::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top: 0;
+  border-bottom-color: #805e89;
+}
+
+.balance-card__buttons,
+.balance-field__submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.balance-card__buttons .toolkit-btn {
+  flex: 1;
+  padding-inline: 5px;
+}
+
+.balance-field .toolkit-btn,
+.toolkit-game-moves__list .toolkit-btn {
+  min-height: 38px;
+}
+
+.balance-field .toolkit-btn[aria-pressed="true"] {
+  color: #164b3b;
+  background: #d7eee3;
+  border-color: #43856c;
+  box-shadow: inset 0 0 0 1px #43856c;
+}
+
+.toolkit-btn[aria-disabled="true"] {
+  opacity: 0.68;
+  cursor: default;
+}
+
+.toolkit-btn:focus-visible {
+  outline: 2px solid #075b89;
+  outline-offset: 2px;
+}
+
+.toolkit-game-link[aria-disabled="false"] {
+  cursor: pointer;
+}
+
+.toolkit-game-link__target {
+  stroke: transparent;
+  stroke-width: 0.48;
+  pointer-events: stroke;
+}
+
+.toolkit-game-link__line {
+  stroke: #856b96;
+  stroke-width: 0.12;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.toolkit-game-link:hover .toolkit-game-link__line,
+.toolkit-game-link:focus-visible .toolkit-game-link__line {
+  stroke: #49365d;
+  stroke-width: 0.2;
+}
+
+.toolkit-game-link[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+.toolkit-game-moves summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
