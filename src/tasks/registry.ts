@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { readString, requiredString, type UnknownRecord } from "../api/parsing";
+import { balancePanel } from "./balancePanel";
 import { chessCoverage } from "./chessCoverage";
 import { classicMath } from "./classicMath";
 import { diceChessInventory, diceChessPosition } from "./diceChess";
@@ -29,6 +30,7 @@ export const TASK_KINDS = {
   point_zendo: pointZendo,
   token_zendo: tokenZendo,
   machine_panel: machinePanel,
+  balance_panel: balancePanel,
   chess: leaperBoard,
   classic_math_free_response: classicMath,
   toolkit_canvas: toolkitCanvas,

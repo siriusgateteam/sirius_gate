@@ -835,6 +835,7 @@ function ToolkitCanvasScene({
     }
   }
 
+  const usesMirrorButtons = state.pluginMeta?.name === "mirror_lab";
   const hasCardActions =
     scene.commands.includes("probe") ||
     (!scene.supportsDragDrop && scene.commands.includes("op"));
@@ -948,6 +949,21 @@ function ToolkitCanvasScene({
         )}
 
         <div className="toolkit-canvas-shell">
+          {usesMirrorButtons && (
+            <div className="toolkit-actions" role="group" aria-label="Управление зеркалами">
+              {scene.dropZones.map((zone) => (
+                <button
+                  key={zone.id}
+                  type="button"
+                  className="toolkit-btn"
+                  disabled={!canAct || zone.disabled}
+                  onClick={() => handleZoneClick(zone)}
+                >
+                  {zone.label}
+                </button>
+              ))}
+            </div>
+          )}
           <svg
             ref={svgRef}
             className="toolkit-svg"
@@ -1229,7 +1245,7 @@ function ToolkitCanvasScene({
               }
             })}
 
-            {hasCardActions && scene.dropZones.map((zone) => {
+            {hasCardActions && !usesMirrorButtons && scene.dropZones.map((zone) => {
               const enabled = canAct && !zone.disabled;
               const y = flipY(zone.y);
               return (

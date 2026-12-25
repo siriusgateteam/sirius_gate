@@ -287,7 +287,7 @@ def cell_marker(marker_id, x, y, color, fill):
 
 class MirrorLabPlugin(TaskPlugin):
     meta = PluginMeta(
-        name='mirror_lab', title='Зеркальная лаборатория', version='1.2.0', readable_versions=('1.0.0', '1.1.0', '1.1.1'),
+        name='mirror_lab', title='Зеркальная лаборатория', version='1.2.1', readable_versions=('1.0.0', '1.1.0', '1.1.1', '1.2.0'),
         author='Sirius Gate', description='Управляйте наклонами зеркал и направляйте луч по полю.',
     )
 
@@ -466,9 +466,8 @@ class MirrorLabPlugin(TaskPlugin):
                 primitives.append(cell_marker(f'fixed-{label}', x, y, '#47324d', 'none'))
             primitives.append(LinePrimitive(label, x - 0.28, y - delta, x + 0.28, y + delta,
                                             stroke='#47324d', stroke_width=0.12))
-            if prediction or public_state['difficulty'] == 4 or label not in public_state['commands']:
-                primitives.append(TextPrimitive(f'name-{label}', x + 0.36, y + 0.38,
-                                                label, 0.34, '#47324d'))
+            primitives.append(TextPrimitive(f'name-{label}', x + 0.36, y + 0.38,
+                                            label, 0.34, '#47324d'))
         for index, (x, y) in enumerate(board['walls']):
             primitives.append(TextPrimitive(f'wall-{index}', x, y, '■', 0.74, '#47324d'))
         if board['sensor']:
@@ -481,36 +480,31 @@ class MirrorLabPlugin(TaskPlugin):
             if prediction or label == hit:
                 fill = '#d5eedc' if label == selected else 'none'
                 primitives.append(cell_marker(f'active-{label}', x, y, color, fill))
-            if not prediction:
-                primitives.append(TextPrimitive(label, x, y, label, 0.5, color, weight='bold'))
+            primitives.append(TextPrimitive(label, x, y, label, 0.5, color, weight='bold'))
 
         buttons = board['receivers'] if prediction else public_state['commands']
         zones = []
         for index, label in enumerate(buttons):
-            if prediction or public_state['difficulty'] < 4:
-                x, y = board['receivers'][label] if prediction else board['mirrors'][int(label[1:]) - 1]
-                zones.append(DropZone(label, x, y - 0.56, radius=0.41, label=label,
-                                      accept_groups=(label,), disabled=label == selected))
-            else:
-                x = (index + 0.5) * board['size'] / len(buttons) - 0.5
-                price = public_state.get('prices', {}).get(label)
-                text = f'{label} · {price}' if price is not None else label
-                zones.append(DropZone(label, x, -1.25, radius=0.69, label=text, accept_groups=(label,)))
+            x = (index + 0.5) * board['size'] / len(buttons) - 0.5
+            price = public_state.get('prices', {}).get(label)
+            text = f'{label} · {price}' if price is not None else label
+            zones.append(DropZone(label, x, -1.25, radius=0.69, label=text,
+                                  accept_groups=(label,), disabled=label == selected))
         palette = tuple(PaletteItem(label, public_state['labels'].get(label, label),
                                     '', label, drag_group=label) for label in buttons)
         if prediction:
             counters.append(SceneCounter('Выбранный приёмник', selected or '—'))
         if prediction:
-            instructions = 'Выберите итоговый приёмник на поле.'
+            instructions = 'Выберите итоговый приёмник кнопкой над полем.'
             controls = ('op',)
         else:
-            instructions = ('Применяйте команды под полем.' if public_state['difficulty'] == 4 else
-                            'Нажмите на подпись зеркала на поле, чтобы повернуть его.')
+            instructions = ('Применяйте команды над полем.' if public_state['difficulty'] == 4 else
+                            'Нажмите кнопку с номером зеркала над полем, чтобы повернуть его.')
             controls = ('op', 'undo', 'reset') if public_state['moves'] else ('op', 'reset')
         return SceneDescriptor(
             title=self.meta.title,
             bounds=SceneBounds(-0.5, board['size'] - 0.5,
-                               -1.9 if public_state['difficulty'] == 4 else -1,
+                               -0.5,
                                board['size'] - 0.25),
             primitives=tuple(primitives), supports_drag_drop=False, palette=palette,
             drop_zones=tuple(zones), counters=tuple(counters), commands=controls,
