@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import random
 from functools import cache
 
@@ -25,9 +24,12 @@ from sirius_gate_toolkit import (
     VariantValidation,
 )
 
-MODES = (
-    ('greenhouse', 'Ремонт плитки', 'Закрывайте по две соседние повреждённые плитки за ход.'),
-    ('stations', 'Связь станций', 'Соединяйте свободные станции парами по линиям на схеме.'),
+TITLE = 'Ремонт плитки'
+PROMPT = (
+    'За ход можно восстановить две соседние поврежденные плитки. '
+    'Игроки ходят по очереди, первый ход - ваш. '
+    'Можно выбрать только пару плиток, соединенных линией. '
+    'Ваша задача - сделать последний ход в игре, независимо от действий оппонента.'
 )
 GRID_SIZES = (
     ((6, 1), (1, 6), (4, 2), (2, 4), (7, 1), (1, 7)),
@@ -36,7 +38,6 @@ GRID_SIZES = (
     ((5, 3), (3, 5), (6, 2), (4, 4), (6, 3)),
     ((5, 4), (4, 5), (6, 3), (3, 6), (7, 3)),
 )
-STATION_COUNTS = ((6, 7, 8), (7, 8, 9), (8, 9, 10), (9, 10, 11), (10, 11, 12))
 
 GUIDE = 'Нажмите на сплошную линию между свободными клетками. По пунктиру ходить нельзя.'
 
@@ -99,33 +100,6 @@ def _grid(difficulty: int, rng: random.Random) -> tuple[list[State], list[State]
     return cells, _moves(edges, cells), available, edges
 
 
-def _stations(difficulty: int, rng: random.Random) -> tuple[list[State], list[State], int, list]:
-    count = rng.choice(STATION_COUNTS[difficulty - 1])
-    angle = rng.choice((0.0, math.pi / count, math.pi / 2))
-    cells = [
-        {
-            'name': chr(65 + i),
-            'x': round(8 + 4.7 * math.cos(2 * math.pi * i / count + angle), 3),
-            'y': round(3.25 + 2.45 * math.sin(2 * math.pi * i / count + angle), 3),
-        }
-        for i in range(count)
-    ]
-    omitted = rng.randrange(count)
-    removed = {omitted}
-    if difficulty >= 2 and rng.randrange(2):
-        removed.add((omitted + rng.randrange(2, count - 1)) % count)
-    edges = [sorted([i, (i + 1) % count]) for i in range(count) if i not in removed]
-    if difficulty > 1:
-        candidates = [sorted([omitted, (omitted + offset) % count]) for offset in range(2, count - 1)]
-        edges.extend(
-            rng.sample(candidates, min(rng.randint(difficulty - 1, difficulty + 1), len(candidates)))
-        )
-    available = _mask(list(range(count)))
-    if difficulty >= 4:
-        available ^= 1 << rng.randrange(count)
-    return cells, _moves(edges, cells), available, edges
-
-
 def _feedback(won: bool, reliable: bool) -> AnswerCheckResult:
     if won and reliable:
         return AnswerCheckResult(True, 1, 'Вы победили. Первый ход сохранял выигрыш при любой игре робота.')
@@ -138,38 +112,26 @@ class GameTheoryPlugin(TaskPlugin):
     meta = PluginMeta(
         name='game_theory',
         title='Теория игр',
-        version='1.3.0',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0'),
+        version='1.4.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0'),
         author='Sirius Gate Hackathon',
         description='Выберите выигрышный первый ход и доиграйте партию против робота.',
-        variants=MODES,
+        variants=(('greenhouse', TITLE, PROMPT),),
     )
 
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
-        requested = context.get('sub_kinds')
-        modes = [key for key, _, _ in MODES if not requested or key in requested]
-        mode = rng.choice(modes or ['greenhouse'])
         for _ in range(64):
-            cells, moves, available, edges = (
-                _stations(difficulty, rng) if mode == 'stations' else _grid(difficulty, rng)
-            )
+            cells, moves, available, edges = _grid(difficulty, rng)
             solve = _solver(moves)
             legal = _legal(moves, available)
             winning = [move['id'] for move in legal if not solve(available ^ _mask(move['cells']))[0]]
             if 0 < len(winning) < len(legal) and solve(available)[1] >= 3:
                 break
-        _, title, description = next(detail for detail in MODES if detail[0] == mode)
-        prompt = (
-            f'{title}. {description} Игроки ходят по очереди, первым ходите вы. '
-            'Можно выбрать только свободную пару, соединённую линией. Выбранные клетки или станции повторно использовать нельзя. '
-            'Кто не может сделать ход, проигрывает. Найдите первый ход, гарантирующий победу '
-            'при правильной дальнейшей игре, и доиграйте партию против робота.'
-        )
         return GeneratedVariant(
-            prompt,
+            PROMPT,
             {
-                'mode': mode,
-                'title': title,
+                'mode': 'greenhouse',
+                'title': TITLE,
                 'cells': cells,
                 'edges': edges,
                 'moves': moves,
@@ -312,9 +274,7 @@ class GameTheoryPlugin(TaskPlugin):
             for move in playable
         )
         return SceneDescriptor(
-            title=next(
-                (title for key, title, _ in MODES if key == public_state['mode']), public_state['title']
-            ),
+            title=public_state['title'],
             bounds=SceneBounds(0, 16, 0, base + 6.1),
             primitives=tuple(primitives),
             show_grid=False,
@@ -349,9 +309,7 @@ class GameTheoryPlugin(TaskPlugin):
 
     def get_model_context(self, public_state: State) -> State:
         return {
-            'title': next(
-                (title for key, title, _ in MODES if key == public_state['mode']), public_state['title']
-            ),
+            'title': public_state['title'],
             'available': [
                 cell['name']
                 for i, cell in enumerate(public_state['cells'])

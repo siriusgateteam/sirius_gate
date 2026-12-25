@@ -82,15 +82,20 @@ RULES = (
     ('верны ровно два из A, B, C', lambda a, b, c: int(a) + int(b) + int(c) == 2),
     ('(A или B) исключающее или (A и C)', lambda a, b, c: (a or b) != (a and c)),
     ('если A, то B и C, иначе B или C', lambda a, b, c: (b and c) if a else (b or c)),
+    ('A и B', lambda a, b, c: a and b),
+    ('A или B', lambda a, b, c: a or b),
+    ('A и не B', lambda a, b, c: a and not b),
+    ('A или не B', lambda a, b, c: a or not b),
 )
 
 
+# Keep rule indices stable for variants saved by older plugin versions.
 LEVEL_RULES = (
-    (5, 6, 13, 14),
-    (0, 1, 15),
-    (2, 7, 8, 16, 17),
-    (3, 4, 9, 18, 19, 20, 23),
-    (10, 11, 12, 21, 22, 24),
+    (25, 26),
+    (27, 28),
+    (5, 6),
+    (0, 1),
+    (2, 13, 14),
 )
 FEATURE_ORDERS = tuple(permutations(range(3)))
 
@@ -196,8 +201,8 @@ class BalanceSealPlugin(TaskPlugin):
     meta = PluginMeta(
         name='balance_seal',
         title='Печать на весах',
-        version='1.6.0',
-        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1', '1.4.0', '1.5.0'),
+        version='1.7.0',
+        readable_versions=('1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.3.1', '1.4.0', '1.5.0', '1.6.0'),
         author='Sirius Gate Hackathon',
         description='Выведите скрытое правило мастерской по массам грузов и их расстояниям до опоры.',
         aliases=('весы',),
@@ -206,7 +211,7 @@ class BalanceSealPlugin(TaskPlugin):
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
         distances = rng.choice(DISTANCE_PROFILES)
         rule_index = rng.choice(LEVEL_RULES[difficulty - 1])
-        inverted = bool(rng.randrange(2))
+        inverted = False
         order = rng.choice(FEATURE_ORDERS)
         truth = _truth_table(rule_index, inverted, order)
         pools: list[list[list[int]]] = [[] for _ in range(8)]
