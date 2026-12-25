@@ -777,10 +777,27 @@ svg {
 @media (max-width: 900px) {
   .dashboard-layout {
     grid-template-columns: 1fr;
+    align-content: start;
   }
 
   .dashboard-sidebar {
+    padding: 12px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .dashboard-sidebar nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .dashboard-sidebar .side-nav-item:disabled {
     display: none;
+  }
+
+  .dashboard-sidebar .side-nav-create {
+    margin: 0;
   }
 }
 

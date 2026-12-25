@@ -21,6 +21,7 @@ from . import (
     geo_transform,
     hidden_wiring,
     machine_reach,
+    python_programming,
 )
 from .zendo import graph, grid, point, token
 
@@ -42,6 +43,7 @@ FAMILY_MODULES = (
     chess_coverage,
     geo_transform,
     geo_probability,
+    python_programming,
     dice_chess,
     classic_math,
 )

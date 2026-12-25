@@ -1,0 +1,22 @@
+.python-programming {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.python-programming p { margin: 0; }
+.python-programming__syntax { opacity: 0.8; }
+.python-programming label { font-weight: 600; }
+.python-programming textarea {
+  width: 100%;
+  min-height: 15rem;
+  box-sizing: border-box;
+  padding: 0.8rem;
+  resize: vertical;
+  font: 0.95rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  border: 1px solid #9faab8;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #17212b;
+}
+.python-programming button { justify-self: start; }

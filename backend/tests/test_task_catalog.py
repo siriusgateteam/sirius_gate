@@ -39,11 +39,12 @@ def test_catalog_describes_builtin_families_for_the_builder(tmp_path):
         'chess_coverage',
         'geo_transform',
         'geo_probability',
+        'python_programming',
     ]
-    assert len(items) == 12
+    assert len(items) == 13
     assert all(not {'source', 'module', 'author'} & item.keys() for item in items.values())
     assert all(item['title'] != item['key'] and item['description'] for item in items.values())
-    assert sum(item['default_weight'] for item in items.values() if item['listed']) == 96
+    assert sum(item['default_weight'] for item in items.values() if item['listed']) == 101
     assert {key for key, item in items.items() if not item['listed']} == {'dice_chess', 'classic_math'}
     assert items['classic_math']['scripted_only'] is True
     assert [variant['title'] for variant in items['classic_math']['variants']] == [

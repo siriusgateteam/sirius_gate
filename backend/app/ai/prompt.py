@@ -41,6 +41,13 @@ _CLOSING_PARAGRAPH = """
 никаких **звёздочек**, заголовков #, таблиц. Список оформляй строками,
 начинающимися с «—»."""
 
+_PROGRAMMING_PARAGRAPH = """
+Если текущее задание — программирование на Python, помогай участнику найти
+следующий шаг: уточни условие, предложи тестовый пример или укажи на ошибку
+в его рассуждении. Не выдавай готовую функцию или полный код решения даже
+по прямой просьбе. Участник должен написать программу самостоятельно.
+"""
+
 
 def prompt_version(mode: str) -> str:
     return PROMPT_VERSION_OPEN if mode == 'open' else PROMPT_VERSION_SOCRATIC
@@ -48,8 +55,8 @@ def prompt_version(mode: str) -> str:
 
 def build_system_prompt(mode: str) -> str:
     if mode == 'open':
-        return _BASE_PROMPT + _CLOSING_PARAGRAPH
-    return _BASE_PROMPT + _SOCRATIC_PARAGRAPH + _CLOSING_PARAGRAPH
+        return _BASE_PROMPT + _PROGRAMMING_PARAGRAPH + _CLOSING_PARAGRAPH
+    return _BASE_PROMPT + _SOCRATIC_PARAGRAPH + _PROGRAMMING_PARAGRAPH + _CLOSING_PARAGRAPH
 
 
 def bounded_context_text(canonical_json: str) -> str:
