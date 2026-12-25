@@ -18,11 +18,13 @@ class Settings(BaseSettings):
     )
 
     app_name: str = 'Sirius Gate API'
-    environment: str = 'development'
+    environment: str = 'production'
     database_url: str = 'sqlite:///./sirius_gate.db'
     organizer_code: str = DEFAULT_ORGANIZER_CODE
     security_secret: str = DEFAULT_SECURITY_SECRET
     code_hmac_secret: str = DEFAULT_CODE_HMAC_SECRET
+    access_redeem_limit: int = Field(default=60, ge=1, le=10000)
+    access_redeem_window_seconds: int = Field(default=60, ge=1, le=3600)
     access_token_ttl_minutes: int = Field(default=720, ge=5, le=10_080)
     ai_enabled: bool = False
     yandex_ai_api_key: str | None = None
@@ -42,7 +44,10 @@ class Settings(BaseSettings):
     @field_validator('environment')
     @classmethod
     def normalize_environment(cls, value: str) -> str:
-        return value.strip().casefold()
+        normalized = value.strip().casefold()
+        if normalized not in {'development', 'production'}:
+            raise ValueError('environment must be development or production')
+        return normalized
 
     @model_validator(mode='after')
     def require_production_secrets(self) -> 'Settings':
@@ -59,6 +64,8 @@ class Settings(BaseSettings):
             normalized = value.strip().casefold()
             if not normalized or normalized == default.casefold() or normalized.startswith('replace-'):
                 raise ValueError(f'{name} must be changed before starting in production')
+        if len({value.strip().casefold() for _, value, _ in secrets}) != len(secrets):
+            raise ValueError('Production credentials and secrets must be distinct')
         return self
 
     @property

@@ -182,12 +182,6 @@ export function ParticipantContestScreen({
     });
   }
 
-  async function getDebugAnswer() {
-    return api.getParticipantDebugAnswer(requireActiveTask().id, {
-      token: session.token,
-    });
-  }
-
   async function sendAiMessage(message: string, clientActionId: string) {
     return api.sendAiTurn(
       requireActiveTask().id,
@@ -236,7 +230,6 @@ export function ParticipantContestScreen({
           onHint={(clientActionId) =>
             interact({ actionType: "hint", clientActionId })
           }
-          onGetAnswer={getDebugAnswer}
           onApplyOperation={(opId, clientActionId) =>
             interact({ actionType: "apply_op", opId, clientActionId })
           }

@@ -31,7 +31,6 @@ export function useContestBuilder({
   const [title, setTitle] = useState("");
   const [durationMinutes, setDurationMinutes] = useState<NumericDraft>(60);
   const [cohortSeed, setCohortSeed] = useState("");
-  const [debugRevealAnswers, setDebugRevealAnswers] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiMode, setAiMode] = useState<"socratic" | "open">("socratic");
   const [aiTurnsPerAttempt, setAiTurnsPerAttempt] = useState<NumericDraft>(15);
@@ -211,7 +210,6 @@ export function useContestBuilder({
         taskConfig: {
           adaptationThreshold: 3,
           cohortSeed: cohortSeed.trim() || undefined,
-          debugRevealAnswers,
           ai: {
             enabled: aiEnabled,
             mode: aiMode,
@@ -328,8 +326,6 @@ export function useContestBuilder({
     setDurationMinutes,
     cohortSeed,
     setCohortSeed,
-    debugRevealAnswers,
-    setDebugRevealAnswers,
     aiEnabled,
     setAiEnabled,
     aiMode,

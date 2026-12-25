@@ -2,6 +2,7 @@ from fastapi import APIRouter, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..attempts import task_config_of
 from ..contest_config import validate_task_config
 from ..dependencies import OrganizerDependency, SessionDependency, api_error
 from ..models import Contest, ContestStatus, utc_now
@@ -46,6 +47,12 @@ def delete_contest(contest_id: str, session: SessionDependency, _organizer: Orga
 def publish_contest(contest_id: str, session: SessionDependency, _organizer: OrganizerDependency) -> Contest:
     contest = get_contest_or_404(session, contest_id)
     if contest.status == ContestStatus.DRAFT:
+        if task_config_of(contest).get('debug_reveal_answers') is True:
+            raise api_error(
+                status.HTTP_409_CONFLICT,
+                'DEBUG_ANSWERS_ENABLED',
+                'Этот черновик содержит настройку выдачи эталонов. Создайте контест без неё. Для проверки используйте песочницу.',
+            )
         contest.status = ContestStatus.PUBLISHED
         contest.published_at = utc_now()
         session.commit()

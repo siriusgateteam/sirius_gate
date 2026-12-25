@@ -76,7 +76,6 @@ export function OrganizerDashboard({
         taskConfig: {
           adaptation_threshold: taskConfig.adaptationThreshold,
           cohort_seed: taskConfig.cohortSeed,
-          debug_reveal_answers: taskConfig.debugRevealAnswers === true,
           ...(taskConfig.ai
             ? {
                 ai: {

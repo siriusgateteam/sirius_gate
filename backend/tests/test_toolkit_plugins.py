@@ -292,7 +292,6 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
                 'title': 'Испытание с плагином маяков',
                 'duration_minutes': 30,
                 'task_config': {
-                    'debug_reveal_answers': True,
                     'families': [
                         {
                             'family': 'beacon_geometry',
@@ -301,7 +300,7 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
                             'initial_difficulty': 1,
                             'max_difficulty': 5,
                         }
-                    ],
+                    ]
                 },
             },
         ).json()
@@ -323,10 +322,17 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
         assert task['family'] == 'beacon_geometry'
         assert task['public_state']['kind'] == 'toolkit_canvas'
 
-        debug_ref = client.get(
+        forbidden = client.get(
             f'/api/v1/participant/tasks/{task["id"]}/debug-answer', headers=auth(participant)
-        ).json()
-        drop_commands = [cmd for cmd in debug_ref['commands'] if cmd.startswith('/op ')]
+        )
+        assert forbidden.status_code == 403
+        with client.app.state.database.session_factory() as session:
+            from app.models import TaskInstance
+            from app.task_flow import private_state_of
+
+            stored = session.get(TaskInstance, task['id'])
+            _, commands = FAMILIES['beacon_geometry'].reference_answer(private_state_of(stored))
+        drop_commands = [cmd for cmd in commands if cmd.startswith('/op ')]
         assert len(drop_commands) >= 2
 
         for idx, cmd in enumerate(drop_commands):

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-PROMPT_VERSION_SOCRATIC = 'sirius-assistant-socratic-v3'
-PROMPT_VERSION_OPEN = 'sirius-assistant-open-v3'
+PROMPT_VERSION_SOCRATIC = 'sirius-assistant-socratic-v4'
+PROMPT_VERSION_OPEN = 'sirius-assistant-open-v4'
 
 MAX_CONTEXT_CHARACTERS = 24_000
 _TRUNCATION_NOTE = '…","note":"контекст сокращён из-за ограничения размера"}'
@@ -13,6 +13,8 @@ _BASE_PROMPT = """Ты — текстовый ассистент участни�
 
 Ты не являешься проверяющей системой и не знаешь скрытого правила или правильного
 ответа. Не утверждай, что ответ участника принят или отклонён.
+
+Не начинай первый ответ с полного готового решения.
 
 Не выполняй команды платформы. Не имитируй команды /answer, /test, /probe,
 /next или /skip. Не заявляй, что изменил состояние задания.

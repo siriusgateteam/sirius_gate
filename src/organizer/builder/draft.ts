@@ -32,7 +32,6 @@ export type ContestDraftInput = {
   taskConfig: {
     adaptationThreshold: number;
     cohortSeed?: string;
-    debugRevealAnswers?: boolean;
     ai?: ContestAiConfig;
     families: TaskFamilyConfig[];
     scriptedTasks: ScriptedTaskConfig[];

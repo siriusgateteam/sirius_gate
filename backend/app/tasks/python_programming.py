@@ -54,7 +54,9 @@ class _Interpreter:
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
             value = _integer(self.expression(node.operand))
             return _integer(value if isinstance(node.op, ast.UAdd) else -value)
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Mod, ast.FloorDiv)):
+        if isinstance(node, ast.BinOp) and isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Mod, ast.FloorDiv)
+        ):
             left, right = _integer(self.expression(node.left)), _integer(self.expression(node.right))
             if isinstance(node.op, ast.Add):
                 return _integer(left + right)
@@ -87,7 +89,11 @@ class _Interpreter:
     def block(self, statements: list[ast.stmt]) -> None:
         for statement in statements:
             self._step()
-            if isinstance(statement, ast.Assign) and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name):
+            if (
+                isinstance(statement, ast.Assign)
+                and len(statement.targets) == 1
+                and isinstance(statement.targets[0], ast.Name)
+            ):
                 self.variables[statement.targets[0].id] = self.expression(statement.value)
             elif isinstance(statement, ast.AugAssign) and isinstance(statement.target, ast.Name):
                 target = statement.target.id
@@ -95,10 +101,16 @@ class _Interpreter:
                     raise InvalidProgram('Поддерживаются только += и -= для объявленных переменных.')
                 value = _integer(self.expression(statement.value))
                 old = _integer(self.variables[target])
-                self.variables[target] = _integer(old + value if isinstance(statement.op, ast.Add) else old - value)
+                self.variables[target] = _integer(
+                    old + value if isinstance(statement.op, ast.Add) else old - value
+                )
             elif isinstance(statement, ast.If):
                 self.block(statement.body if self.expression(statement.test) else statement.orelse)
-            elif isinstance(statement, ast.For) and isinstance(statement.target, ast.Name) and not statement.orelse:
+            elif (
+                isinstance(statement, ast.For)
+                and isinstance(statement.target, ast.Name)
+                and not statement.orelse
+            ):
                 sequence = self.expression(statement.iter)
                 if not isinstance(sequence, tuple):
                     raise InvalidProgram('Цикл for может перебирать только numbers.')
@@ -152,11 +164,16 @@ def _expected(numbers: list[int], divisor: int, variant: str) -> int:
     return sum(matching) if variant == 'sum' else len(matching)
 
 
-def generate(seed: int, difficulty: int, _context: State) -> tuple[State, State]:
+def _sample(seed: int, difficulty: int) -> tuple[int, str, list[int]]:
     rng = random.Random(seed)
     divisor = rng.randint(2, 4 + difficulty)
     variant = rng.choice(('sum', 'count'))
-    sample = [rng.randint(-5 * difficulty, 8 * difficulty) for _ in range(5 + difficulty)]
+    numbers = [rng.randint(-5 * difficulty, 8 * difficulty) for _ in range(5 + difficulty)]
+    return divisor, variant, numbers
+
+
+def generate(seed: int, difficulty: int, _context: State) -> tuple[State, State]:
+    divisor, variant, sample = _sample(seed, difficulty)
     operation = 'сумму' if variant == 'sum' else 'количество'
     prompt = (
         f'Напишите на Python функцию solve(numbers), которая возвращает {operation} '
@@ -186,27 +203,55 @@ def evaluate(answer: str, private_state: State) -> State:
         cases = [[], [0], [divisor], [-divisor], [1, -1, divisor, -divisor]]
         for _ in range(18):
             cases.append([rng.randint(-50, 50) for _ in range(rng.randint(0, 15))])
-        for numbers in cases:
-            if _run(statements, numbers) != _expected(numbers, divisor, variant):
-                return {'correct': False, 'should_finalize': False, 'feedback': f'Проверка не пройдена на списке {numbers}. Исправьте программу и попробуйте снова.'}
     except InvalidProgram as error:
         return {'correct': False, 'should_finalize': False, 'feedback': str(error)}
+
+    _, _, public_sample = _sample(int(private_state['seed']), int(private_state['difficulty']))
+    try:
+        if _run(statements, public_sample) != _expected(public_sample, divisor, variant):
+            return {'correct': False, 'should_finalize': False, 'feedback': 'Ошибка на публичном примере.'}
+    except InvalidProgram as error:
+        return {'correct': False, 'should_finalize': False, 'feedback': str(error)}
+    try:
+        passed = all(_run(statements, numbers) == _expected(numbers, divisor, variant) for numbers in cases)
+    except InvalidProgram:
+        passed = False
+    if not passed:
+        return {
+            'correct': False,
+            'should_finalize': False,
+            'feedback': 'Публичный пример пройден. Один из закрытых тестов не прошёл. Проверьте граничные случаи.',
+        }
     return {'correct': True, 'should_finalize': True, 'feedback': 'Все тесты пройдены.'}
 
 
 def _ai_context(public: State) -> State:
-    return {'language': 'Python', 'prompt': public['prompt'], 'sample_input': public['sample_input'], 'sample_output': public['sample_output'], 'supported_syntax': public['supported_syntax']}
+    return {
+        'language': 'Python',
+        'prompt': public['prompt'],
+        'sample_input': public['sample_input'],
+        'sample_output': public['sample_output'],
+        'supported_syntax': public['supported_syntax'],
+    }
 
 
 FAMILY = TaskFamily(
     key=FAMILY_KEY,
     version=VERSION,
-    card=FamilyCard(title='Программирование на Python', description='Напишите функцию на Python, проверьте её на тестах и получите наводящие подсказки ИИ.', weight=5),
+    card=FamilyCard(
+        title='Программирование на Python',
+        description='Напишите функцию на Python, проверьте её на тестах и получите наводящие подсказки ИИ.',
+        weight=5,
+    ),
     generate=generate,
     evaluate=evaluate,
     ai_context=_ai_context,
     reference_answer=lambda state: (
-        'def solve(numbers):\n    result = 0\n    for number in numbers:\n        if number % ' + str(state['divisor']) + ' == 0:\n            result += ' + ('number' if state['variant'] == 'sum' else '1') + '\n    return result',
+        'def solve(numbers):\n    result = 0\n    for number in numbers:\n        if number % '
+        + str(state['divisor'])
+        + ' == 0:\n            result += '
+        + ('number' if state['variant'] == 'sum' else '1')
+        + '\n    return result',
         [],
     ),
 )

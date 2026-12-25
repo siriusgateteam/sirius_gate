@@ -9,8 +9,6 @@ export function BasicsStep({ builder }: { builder: ContestBuilderState }) {
     setDurationMinutes,
     cohortSeed,
     setCohortSeed,
-    debugRevealAnswers,
-    setDebugRevealAnswers,
     aiEnabled,
     setAiEnabled,
     aiMode,
@@ -58,17 +56,6 @@ export function BasicsStep({ builder }: { builder: ContestBuilderState }) {
             onChange={(event) => setCohortSeed(event.target.value)}
             placeholder="Волна-2026-01"
           />
-        </label>
-        <label className="builder-debug-toggle">
-          <input
-            type="checkbox"
-            checked={debugRevealAnswers}
-            onChange={(event) => setDebugRevealAnswers(event.target.checked)}
-          />
-          <span>
-            Режим отладки: разрешить участникам команду <code>/get answer</code>{" "}
-            (эталонный ответ задачи)
-          </span>
         </label>
         <label className="builder-debug-toggle">
           <input

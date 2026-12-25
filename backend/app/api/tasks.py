@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..attempts import require_active_attempt, task_config_of
+from ..attempts import require_active_attempt
 from ..dependencies import ParticipantEnrollmentDependency, SessionDependency, api_error
 from ..events import append_task_event
 from ..models import TaskInstance, TaskInteraction, TaskStatus, utc_now
@@ -20,7 +20,6 @@ from ..task_flow import (
     close_task,
     director_signal,
     first_action_latency_ms,
-    get_active_task_or_error,
     get_task_or_error,
     private_state_of,
     require_input_available,
@@ -31,8 +30,6 @@ from ..task_flow import (
 from ..tasks import FAMILIES, TaskFamily, Transition, evaluate_task, interact_task
 
 router = APIRouter(prefix='/participant/tasks/{task_id}')
-
-NO_REFERENCE_ANSWER = 'Эталонный ответ для этого семейства недоступен.'
 
 
 def _stored_interaction(session: Session, task_id: str, client_action_id: str) -> TaskInteraction | None:
@@ -238,31 +235,9 @@ def interact_with_task(
 def get_debug_answer(
     task_id: str, enrollment: ParticipantEnrollmentDependency, session: SessionDependency
 ) -> DebugAnswerResponse:
-    """Reference answer for organizers testing a contest in debug mode."""
-
-    attempt = require_active_attempt(session, enrollment)
-    if task_config_of(enrollment.contest).get('debug_reveal_answers') is not True:
-        raise api_error(
-            status.HTTP_403_FORBIDDEN,
-            'DEBUG_ANSWERS_DISABLED',
-            'Команда /get answer не включена организатором этого контеста.',
-        )
-    task = get_active_task_or_error(session, attempt, task_id)
-    family = FAMILIES.get(task.family)
-    private_state = private_state_of(task)
-    answer, commands = NO_REFERENCE_ANSWER, []
-    if family is not None and family.reference_answer is not None:
-        answer, commands = run_task_code(
-            session, task, 'reference_answer', lambda: family.reference_answer(private_state)
-        )
-    details = (
-        run_task_code(session, task, 'debug_details', lambda: family.debug_details(private_state))
-        if family is not None and family.debug_details
-        else []
+    raise api_error(
+        status.HTTP_403_FORBIDDEN, 'DEBUG_ANSWERS_DISABLED', 'Эталон доступен организатору в песочнице.'
     )
-    append_task_event(session, task, 'debug_answer_revealed', {'family': task.family})
-    session.commit()
-    return DebugAnswerResponse(family=task.family, answer=answer, commands=commands, details=details)
 
 
 def _track_first_action(task: TaskInstance) -> None:

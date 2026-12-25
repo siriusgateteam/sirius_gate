@@ -7,8 +7,6 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from sirius_gate_toolkit import load_plugin_source
-
 from ..dependencies import OrganizerDependency
 
 router = APIRouter(prefix='/plugins')
@@ -38,12 +36,6 @@ def validate_plugin_code(
     payload: PluginValidateRequest, request: Request, _organizer: OrganizerDependency
 ) -> dict[str, Any]:
     """Проверить исходный код однофайлового плагина и вернуть структурированный и Markdown-отчёт."""
-    timeout = request.app.state.settings.plugin_timeout_seconds
-    _loaded, report = load_plugin_source(
-        payload.source,
-        source_name=payload.filename,
-        timeout_seconds=timeout,
-        seeds_per_level=2,
-        raise_on_error=False,
-    )
+    manager = request.app.state.plugin_manager
+    _loaded, report = manager.validate_source(payload.source, payload.filename)
     return {'report': report.to_dict(), 'markdown': report.to_markdown()}

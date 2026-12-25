@@ -1,6 +1,6 @@
 import hmac
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
@@ -19,8 +19,16 @@ def _invalid_code():
 
 @router.post('/access/redeem', response_model=AccessRedeemResponse)
 def redeem_access(
-    payload: AccessRedeemRequest, session: SessionDependency, settings: SettingsDependency
+    payload: AccessRedeemRequest, request: Request, session: SessionDependency, settings: SettingsDependency
 ) -> AccessRedeemResponse:
+    host = request.client.host if request.client else 'unknown'
+    retry_after = request.app.state.access_rate_limiter.retry_after(host)
+    if retry_after is not None:
+        error = api_error(
+            status.HTTP_429_TOO_MANY_REQUESTS, 'ACCESS_RATE_LIMIT', 'Слишком много попыток входа.'
+        )
+        error.headers = {'Retry-After': str(retry_after)}
+        raise error
     code = normalize_code(payload.code)
     organizer_code = normalize_code(settings.organizer_code)
     if hmac.compare_digest(code.encode('utf-8'), organizer_code.encode('utf-8')):

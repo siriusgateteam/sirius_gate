@@ -21,6 +21,8 @@ jobs:
       - run: npm run build
 
   backend:
+    env:
+      ENVIRONMENT: development
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

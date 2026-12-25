@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 
 from .models import (
@@ -18,6 +19,18 @@ from .tasks import FAMILIES
 
 TELEMETRY_FORMAT_VERSION = '1'
 REDACTED_VALUE = '[REDACTED]'
+SENSITIVE_TEXT = re.compile(
+    r"""(?ix)
+    \bBearer\s+[^\s,;]+
+    |\beyJ[\w-]+\.[\w-]+\.[\w-]+
+    |\bSG-[A-Z2-9]{4}-[A-Z2-9]{4}\b
+    |\bORBIT-ADMIN\b
+    |\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b
+    |\b(?:password|пароль|secret|token|api[_-]?key|access[_-]?code|код\s+доступа)
+        ["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)
+    """
+)
+
 SENSITIVE_PAYLOAD_KEYS = frozenset(
     {
         'access_code',
@@ -33,6 +46,10 @@ SENSITIVE_PAYLOAD_KEYS = frozenset(
         'token',
     }
 )
+
+
+def _redact_text(text: str) -> str:
+    return SENSITIVE_TEXT.sub(REDACTED_VALUE, text)
 
 
 def _utc_text(value: datetime | None) -> str:
@@ -65,7 +82,7 @@ def _redact_payload(value: object) -> object:
         }
     if isinstance(value, list):
         return [_redact_payload(child) for child in value]
-    return value
+    return _redact_text(value) if isinstance(value, str) else value
 
 
 def _payload_text(value: object) -> str:
@@ -138,11 +155,11 @@ def _task_lines(task: TaskInstance) -> list[str]:
 
 
 def _indent_block(text: str) -> list[str]:
-    return [f'  {line}' for line in text.splitlines()] or ['  (пусто)']
+    return [f'  {line}' for line in _redact_text(text).splitlines()] or ['  (пусто)']
 
 
 def _ai_transcript_lines(attempt: Attempt, tasks: list[TaskInstance]) -> list[str]:
-    """Full dialogue transcript plus usage totals (ТЗ Alice AI §19)."""
+    """Masked dialogue transcript plus usage totals (ТЗ Alice AI §19)."""
 
     turns: list[tuple[TaskInstance, AiTurn]] = []
     for task in tasks:

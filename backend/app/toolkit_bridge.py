@@ -22,10 +22,10 @@ from sirius_gate_toolkit import (
     TOOLKIT_VERSION,
     LoadedPlugin,
     PluginValidationReport,
-    load_plugin_file,
     make_rng,
     run_with_timeout,
 )
+from sirius_gate_toolkit.process_runner import MAX_SOURCE, ProcessPlugin, load_process_plugin, rejected
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +43,17 @@ def _strip_internal_public(public_state: State) -> State:
     }
 
 
+def _invoke(loaded, fn, *, timeout_seconds, label):
+    if isinstance(loaded.plugin, ProcessPlugin):
+        return fn()
+    return run_with_timeout(fn, timeout_seconds=timeout_seconds, label=label)
+
+
 def _build_public_envelope(
     loaded: LoadedPlugin, prompt: str, response_hint: str, plugin_public: State, *, timeout_seconds: float
 ) -> State:
-    descriptor = run_with_timeout(
+    descriptor = _invoke(
+        loaded,
         lambda: loaded.plugin.get_display(copy.deepcopy(plugin_public)),
         timeout_seconds=timeout_seconds,
         label=f'{loaded.meta.name}.get_display',
@@ -79,12 +86,14 @@ def plugin_to_family(
         last_reason = 'variant_invalid'
         for attempt in range(MAX_GENERATION_ATTEMPTS):
             rng = make_rng(seed, salt='' if attempt == 0 else f'retry:{attempt}')
-            variant = run_with_timeout(
+            variant = _invoke(
+                loaded,
                 lambda r=rng: plugin.generate_variant(difficulty, r, copy.deepcopy(context)),
                 timeout_seconds=timeout_seconds,
                 label=f'{meta.name}.generate_variant',
             )
-            validation = run_with_timeout(
+            validation = _invoke(
+                loaded,
                 lambda v=variant: plugin.validate_variant(v, difficulty),
                 timeout_seconds=timeout_seconds,
                 label=f'{meta.name}.validate_variant',
@@ -113,7 +122,8 @@ def plugin_to_family(
             key: copy.deepcopy(value) for key, value in private_state.items() if key != _PUBLIC_SNAPSHOT_KEY
         }
         public_snapshot = copy.deepcopy(private_state.get(_PUBLIC_SNAPSHOT_KEY) or {})
-        checked = run_with_timeout(
+        checked = _invoke(
+            loaded,
             lambda: plugin.check_answer(answer, clean_private, public_snapshot),
             timeout_seconds=timeout_seconds,
             label=f'{meta.name}.check_answer',
@@ -128,7 +138,8 @@ def plugin_to_family(
                 for key, value in private_state.items()
                 if key != _PUBLIC_SNAPSHOT_KEY
             }
-            result = run_with_timeout(
+            result = _invoke(
+                loaded,
                 lambda: plugin.apply_action(action_type, copy.deepcopy(payload), clean_public, clean_private),
                 timeout_seconds=timeout_seconds,
                 label=f'{meta.name}.apply_action.{action_type}',
@@ -161,7 +172,8 @@ def plugin_to_family(
         clean_private = {
             key: copy.deepcopy(value) for key, value in private_state.items() if key != _PUBLIC_SNAPSHOT_KEY
         }
-        return run_with_timeout(
+        return _invoke(
+            loaded,
             lambda: plugin.reference_answer(clean_private),
             timeout_seconds=timeout_seconds,
             label=f'{meta.name}.reference_answer',
@@ -171,7 +183,8 @@ def plugin_to_family(
         clean_private = {
             key: copy.deepcopy(value) for key, value in private_state.items() if key != _PUBLIC_SNAPSHOT_KEY
         }
-        return run_with_timeout(
+        return _invoke(
+            loaded,
             lambda: plugin.debug_details(clean_private),
             timeout_seconds=timeout_seconds,
             label=f'{meta.name}.debug_details',
@@ -179,7 +192,8 @@ def plugin_to_family(
 
     def _ai_context(public_state: State) -> State:
         clean_public = _strip_internal_public(public_state)
-        return run_with_timeout(
+        return _invoke(
+            loaded,
             lambda: plugin.get_model_context(clean_public),
             timeout_seconds=timeout_seconds,
             label=f'{meta.name}.get_model_context',
@@ -221,9 +235,11 @@ class PluginManager:
         plugins_dir: str | Path | None = None,
         *,
         timeout_seconds: float = DEFAULT_PLUGIN_TIMEOUT_SECONDS,
+        isolated: bool = False,
     ) -> None:
         self.plugins_dir = Path(plugins_dir).resolve() if plugins_dir else None
         self.timeout_seconds = timeout_seconds
+        self.isolated = isolated
         self.loaded: dict[str, LoadedPlugin] = {}
         self.rejected: dict[str, PluginValidationReport] = {}
 
@@ -236,9 +252,16 @@ class PluginManager:
         for file_path in sorted(self.plugins_dir.glob('*.py')):
             if file_path.name.startswith('_'):
                 continue
-            loaded, report = load_plugin_file(
-                file_path, timeout_seconds=self.timeout_seconds, seeds_per_level=2, raise_on_error=False
-            )
+            try:
+                if file_path.is_symlink() or not file_path.is_file():
+                    raise ValueError('Plugin must be a regular file in the plugin directory.')
+                with file_path.open('rb') as stream:
+                    data = stream.read(MAX_SOURCE + 1)
+                if len(data) > MAX_SOURCE:
+                    raise ValueError('Plugin source exceeds the size limit.')
+                loaded, report = self.validate_source(data.decode('utf-8'), file_path.name, file_path)
+            except (OSError, ValueError) as error:
+                loaded, report = rejected(file_path.name, str(error))
             if loaded is None or not report.passed:
                 self.rejected[file_path.name] = report
                 logger.warning(
@@ -262,6 +285,9 @@ class PluginManager:
             )
 
         return self.status()
+
+    def validate_source(self, source: str, name: str, path: Path | None = None):
+        return load_process_plugin(source, name, self.timeout_seconds, self.isolated, path)
 
     def unload_all(self) -> None:
         """Снять с регистрации все плагины, подключённые этим менеджером."""
