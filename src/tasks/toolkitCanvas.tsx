@@ -835,7 +835,9 @@ function ToolkitCanvasScene({
     }
   }
 
-  const hasCardActions = scene.commands.includes("probe");
+  const hasCardActions =
+    scene.commands.includes("probe") ||
+    (!scene.supportsDragDrop && scene.commands.includes("op"));
 
   function handleZoneClick(zone: ToolkitDropZone) {
     if (!canAct || zone.disabled) return;

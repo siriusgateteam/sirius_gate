@@ -1,6 +1,8 @@
 """Regression tests for Mirror Lab physics and the organizer sandbox flow."""
 
 import random
+from dataclasses import replace
+from itertools import product
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
-from plugins.mirror_lab import DIRECTIONS, PLUGIN, trace
+from plugins.mirror_lab import DIRECTIONS, PLUGIN, advance, operate, shortest, trace
 
 
 class MirrorLabTest(unittest.TestCase):
@@ -33,17 +35,100 @@ class MirrorLabTest(unittest.TestCase):
         self.assertEqual(outcome, 'cycle')
         self.assertEqual(path[-1], (3, 3))
 
-    def test_level_two_wall_and_level_three_sensor(self):
-        for difficulty in (2, 3):
-            variant = PLUGIN.generate_variant(difficulty, random.Random(42), {})
-            board, slopes = variant.public_state['board'], variant.public_state['slopes']
-            _, outcome, receiver, sensed = trace(board, slopes)
-            self.assertEqual(outcome, 'wall' if difficulty == 2 else 'receiver')
-            if difficulty == 3:
-                self.assertEqual(receiver, 'R1')
-                self.assertFalse(sensed)
-                self.assertFalse(PLUGIN.check_answer('done', variant.private_state, variant.public_state).correct)
-                self.assertEqual(trace(board, [1, 0, 1, 1, 0])[1:], ('receiver', 'R1', True))
+    def test_sensor_requires_correct_route(self):
+        for seed in range(20):
+            variant = PLUGIN.generate_variant(3, random.Random(seed), {})
+            public = variant.public_state
+            board, slopes = public['board'], public['slopes']
+            movable = [operation[1] for operation in public['commands'].values()]
+            observations = set()
+            for bits in product((0, 1), repeat=len(movable)):
+                candidate = list(slopes)
+                for index, bit in zip(movable, bits, strict=True):
+                    candidate[index] = bit
+                _, _, receiver, sensed = trace(board, candidate)
+                if receiver == 'R1':
+                    observations.add(sensed)
+                    if not sensed:
+                        wrong = dict(public, slopes=candidate)
+                        self.assertFalse(PLUGIN.check_answer('done', variant.private_state, wrong).correct)
+            self.assertEqual(observations, {False, True})
+
+    def test_validator_rejects_impossible_and_already_solved(self):
+        variant = PLUGIN.generate_variant(2, random.Random(42), {})
+        public = variant.public_state
+        board = public['board']
+        wall = list(advance(board['source'], board['direction']))
+        blocked = dict(board, walls=[*board['walls'], wall])
+        impossible = replace(variant, public_state=dict(public, board=blocked))
+        self.assertFalse(PLUGIN.validate_variant(impossible, 2).valid)
+
+        slopes = public['slopes']
+        for command in variant.private_state['route']:
+            slopes = operate(slopes, public['commands'][command])
+        solved = replace(variant, public_state=dict(public, slopes=list(slopes)))
+        self.assertFalse(PLUGIN.validate_variant(solved, 2).valid)
+
+    def test_validator_rejects_mirror_outside_solution(self):
+        variant = PLUGIN.generate_variant(1, random.Random(42), {})
+        public, private = variant.public_state, variant.private_state
+        board = public['board']
+        final_slopes = public['slopes']
+        for command in private['route']:
+            final_slopes = operate(final_slopes, public['commands'][command])
+        path = set(trace(board, final_slopes)[0])
+        unused = next(cell for cell in product(range(board['size']), repeat=2) if cell not in path)
+        changed = dict(board, mirrors=[*board['mirrors'], list(unused)])
+        slopes = [*public['slopes'], 0]
+        extra = replace(variant, public_state=dict(public, board=changed, slopes=slopes),
+                        private_state=dict(private, initial=slopes))
+        self.assertFalse(PLUGIN.validate_variant(extra, 1).valid)
+
+
+    def test_seed_variety(self):
+        for difficulty in range(1, 6):
+            layouts, decisions = set(), set()
+            for seed in range(60):
+                variant = PLUGIN.generate_variant(difficulty, random.Random(seed), {})
+                self.assertTrue(PLUGIN.validate_variant(variant, difficulty).valid)
+                board = variant.public_state['board']
+                layouts.add((board['direction'], tuple(sorted(map(tuple, board['mirrors'])))))
+                decisions.add(tuple(variant.private_state['route']) if difficulty < 5
+                              else tuple(variant.public_state['series']))
+            self.assertGreaterEqual(len(layouts), 40)
+            self.assertGreaterEqual(len(decisions), 8 if difficulty == 1 else 10)
+
+
+    def test_cheapest_solution_uses_more_moves_and_tracks_energy(self):
+        for seed in range(30):
+            variant = PLUGIN.generate_variant(4, random.Random(seed), {})
+            public, private = variant.public_state, variant.private_state
+            quick = shortest(public['board'], public['slopes'], public['commands'])
+            self.assertIsNotNone(quick)
+            self.assertLess(len(quick), len(private['route']))
+
+            def play(route):
+                state, hidden = public, private
+                for label in route:
+                    step = PLUGIN.apply_action('apply_op', {'op_id': f'drop:{label}:{label}'}, state, hidden)
+                    self.assertTrue(step.accepted, step.message)
+                    state, hidden = step.public_state, step.private_state
+                return state, hidden
+
+            expensive, hidden = play(quick)
+            self.assertGreater(expensive['spent'], private['optimum'])
+            self.assertFalse(PLUGIN.check_answer('done', hidden, expensive).correct)
+
+            optimal, hidden = play(private['route'])
+            self.assertTrue(PLUGIN.check_answer('done', hidden, optimal).correct)
+            undo = PLUGIN.apply_action('undo', {}, optimal, hidden)
+            last_price = public['prices'][private['route'][-1]]
+            self.assertTrue(undo.accepted)
+            self.assertEqual(undo.public_state['spent'], optimal['spent'] - last_price)
+            reset = PLUGIN.apply_action('reset', {}, undo.public_state, undo.private_state)
+            self.assertEqual(reset.public_state['spent'], 0)
+            self.assertEqual(reset.public_state['slopes'], public['slopes'])
+
 
     def test_sandbox_all_levels(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,14 +159,19 @@ class MirrorLabTest(unittest.TestCase):
                     with self.subTest(difficulty=difficulty):
                         task = send('tasks', difficulty=difficulty, seed=42)
                         self.assertEqual(task['public_state']['kind'], 'toolkit_canvas')
+                        primitives = task['public_state']['scene']['primitives']
+                        self.assertNotIn('circle', {primitive['type'] for primitive in primitives})
                         state = task['state']
                         self.assertFalse(send('answers', state=state, answer='done')['evaluation']['correct'])
                         operations = [cmd for cmd in task['reference_commands'] if cmd.startswith('/op ')]
                         if difficulty == 1:
-                            self.assertEqual(len(operations), 2)
-                            self.assertEqual({cmd.split(':')[1] for cmd in operations}, {'M1', 'M2'})
+                            labels = [cmd.split(':')[1] for cmd in operations]
+                            undone_from = move(state, labels[0])
+                            undone = send('interactions', state=undone_from, action_type='undo')
+                            self.assertTrue(undone['accepted'])
+                            self.assertEqual(undone['public_state']['moves'], 0)
                             longer = state
-                            for label in ('M1', 'M1', 'M1', 'M2'):
+                            for label in [labels[0], labels[0], *labels]:
                                 longer = move(longer, label)
                             check = send('answers', state=longer, answer='done')
                             self.assertFalse(check['evaluation']['correct'])
