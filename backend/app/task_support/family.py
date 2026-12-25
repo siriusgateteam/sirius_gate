@@ -36,6 +36,7 @@ class Transition:
 class Variant:
     title: str
     description: str = ''
+    requires_family: str | None = None
 
 
 @dataclass(frozen=True)

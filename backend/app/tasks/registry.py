@@ -23,6 +23,7 @@ from . import (
     hidden_wiring,
     machine_reach,
 )
+from .balance_lab.themes import SMOOTHIE, WEIGHTS
 from .zendo import graph, grid, point, token
 
 
@@ -48,6 +49,7 @@ FAMILY_MODULES = (
     classic_math,
 )
 FAMILIES: dict[str, TaskFamily] = {module.FAMILY.key: module.FAMILY for module in FAMILY_MODULES}
+FAMILIES.update({family.key: family for family in (WEIGHTS, SMOOTHIE)})
 BUILTIN_FAMILIES: frozenset[str] = frozenset(FAMILIES)
 ALIASES: dict[str, str] = {}
 for family in FAMILIES.values():
