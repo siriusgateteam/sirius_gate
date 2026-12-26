@@ -278,6 +278,8 @@ def _open_turn(
     context = build_task_context(task, list(interactions))
     history = _history_messages(session, task_id=task.id, history_turns=config.history_turns)
     model_uri = settings.yandex_ai_model_uri or 'unconfigured'
+    if settings.ai_provider == 'local':
+        model_uri = 'local-guide'
 
     turn = AiTurn(
         attempt_id=attempt.id,
@@ -286,7 +288,7 @@ def _open_turn(
         client_action_id=client_action_id,
         status=AiTurnStatus.PENDING,
         user_message=message,
-        provider='yandex',
+        provider=settings.ai_provider,
         model_uri=model_uri,
         prompt_version=prompt_version(config.mode),
         public_context_hash=context.sha256,

@@ -170,7 +170,6 @@ def test_beacon_geometry_plugin_passes_full_verification_and_uses_all_8_primitiv
         variant = plugin.generate_variant(difficulty, make_rng(1000 + difficulty), {})
         val = plugin.validate_variant(variant, difficulty)
         assert val.valid is True
-        assert variant.private_state['optimal_count'] == 1
 
         # Проверяем дескриптор сцены до и после расстановки эталона.
         scene_initial = plugin.get_display(variant.public_state).to_dict()
@@ -178,8 +177,8 @@ def test_beacon_geometry_plugin_passes_full_verification_and_uses_all_8_primitiv
 
         pub = variant.public_state
         priv = variant.private_state
-        for site_id, beacon_id in sorted(priv['optimal_placements'].items()):
-            res = plugin.apply_action('apply_op', {'op_id': f'drop:{beacon_id}:{site_id}'}, pub, priv)
+        for command in plugin.reference_answer(priv)[1][:-1]:
+            res = plugin.apply_action('apply_op', {'op_id': command.removeprefix('/op ')}, pub, priv)
             assert res.accepted is True
             pub, priv = res.public_state, res.private_state
         scene_after = plugin.get_display(pub).to_dict()

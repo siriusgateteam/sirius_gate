@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     access_redeem_window_seconds: int = Field(default=60, ge=1, le=3600)
     access_token_ttl_minutes: int = Field(default=720, ge=5, le=10_080)
     ai_enabled: bool = False
+    # 'yandex' — модель Yandex AI Studio; 'local' — встроенный подсказчик без ключей и сети.
+    ai_provider: str = 'yandex'
     yandex_ai_api_key: str | None = None
     yandex_ai_folder_id: str | None = None
     yandex_ai_model_uri: str | None = None
