@@ -1,7 +1,9 @@
-"""Плагин SiriusGate Toolkit: «Оптимальное покрытие маяками» (beacon_geometry).
+"""Плагин SiriusGate Toolkit «Маяки: ночные врата» (beacon_geometry).
 
-Предметная область: планиметрия и дискретная геометрическая оптимизация (Тип 3).
-Однофайловый подключаемый модуль без обращения к ФС, сети, БД и браузерному коду.
+Многоэтапная головоломка. На уровне N нужно пройти N+1 врат. У каждых врат своё скрытое
+правило, по которому буй доволен светом, и цель строится на решениях прошлых врат.
+Подсказки ассистента лежат в HINTS: первая раскрывает хитрость врат, вторая даёт метод,
+третья помогает проверить себя.
 """
 
 from __future__ import annotations
@@ -11,1232 +13,464 @@ import random
 import re
 
 from sirius_gate_toolkit import (
-    TOOLKIT_VERSION,
-    AnswerCheckResult,
-    ArcPrimitive,
-    CirclePrimitive,
-    DropZone,
-    EllipsePrimitive,
-    GeneratedVariant,
-    GraphicPrimitive,
-    LegendItem,
-    LinePrimitive,
-    PaletteItem,
-    PluginActionResult,
-    PluginMeta,
-    PointPrimitive,
-    PolygonPrimitive,
-    SceneBounds,
-    SceneCounter,
-    SceneDescriptor,
-    SectorPrimitive,
-    State,
-    TaskPlugin,
-    TextPrimitive,
-    VariantValidation,
+    TOOLKIT_VERSION, AnswerCheckResult, ArcPrimitive, CirclePrimitive, DropZone, EllipsePrimitive,
+    GeneratedVariant, LegendItem, LinePrimitive, PaletteItem, PluginActionResult, PluginMeta,
+    PointPrimitive, PolygonPrimitive, SceneBounds, SceneCounter, SceneDescriptor, SectorPrimitive,
+    State, TaskPlugin, TextPrimitive, VariantValidation,
 )
 
-# Границы координатной плоскости и контур исследуемого полигона.
-PLANE_MIN_X = 0.0
-PLANE_MAX_X = 10.0
-PLANE_MIN_Y = 0.0
-PLANE_MAX_Y = 8.0
-POLYGON_VERTICES: tuple[tuple[float, float], ...] = (
-    (0.6, 1.4),
-    (1.4, 0.5),
-    (8.6, 0.5),
-    (9.4, 1.4),
-    (9.4, 6.6),
-    (8.6, 7.5),
-    (1.4, 7.5),
-    (0.6, 6.6),
+SIZES = (6, 6, 7, 8, 8)  # число маяков и буёв по уровням
+COLORS = (('P1', '#d99a1e'), ('P2', '#c2487a'))
+ZONE_COLORS = ('#004278', '#4bbecf', '#765184', '#4f9d79', '#c45147', '#8e7c99', '#2f6f8f', '#9a6b2f')
+
+# Врата: (название, модуль сигнала, загадка смотрителя). Загадка видна участнику, правило нет.
+GATES = (
+    ('Двойной свет', 2, '«Один огонь указывает путь. Два ослепляют».'),
+    ('Память тёзок', 2, '«Каждый буй помнит своего тёзку: горел ли тот в прошлую ночь».'),
+    ('Вывернутые линзы', 2, '«Туман вывернул линзы. И просыпается тот, чей тёзка вчера спал».'),
+    ('Счёт до трёх', 3, '«Море выучило три числа. Буй повторяет, сколько вчерашних огней его касалось».'),
+    ('Чужие линзы', 3, '«Линзы передали по кругу. А память буёв читается с конца».'),
+    ('Обратный ход', 3, '«Шестерни крутятся назад, и две последние ночи сливаются в одну».'),
 )
 
-EPS = 1e-6
-
-# Конфигурация уровней сложности (1..5): цели, узлы, макс. число маяков, строгость жадной ловушки.
-LEVEL_SPECS: tuple[tuple[int, int, int, int, bool], ...] = (
-    # (targets_count, active_sites_count, min_opt_beacons, max_beacons, require_greedy_trap)
-    (4, 5, 2, 3, False),
-    (5, 6, 2, 3, False),
-    (6, 7, 2, 4, False),
-    (7, 8, 3, 4, True),
-    (8, 9, 3, 4, True),
-)
-
-# Типы маяков по уровням: (id, label, shape, radius, start_deg, end_deg, cost, limit, color)
-BEACON_CATALOG: tuple[tuple[tuple[str, str, str, float, float, float, int, int, str], ...], ...] = (
-    # Уровень 1: круговые маяки двух радиусов
+# Лестницы подсказок: [хитрость, метод, проверка].
+HINTS: tuple[tuple[str, str, str], ...] = (
     (
-        ('M', 'Малый круговой', 'circle', 2.7, 0.0, 360.0, 3, 3, '#004278'),
-        ('L', 'Большой круговой', 'circle', 4.1, 0.0, 360.0, 6, 2, '#765184'),
+        'Хитрость этих врат: буй зелёный, только если до него дотягивается НЕЧЁТНОЕ число огней. '
+        'Два огня гасят друг друга.',
+        'Выберите буй, который освещают меньше всего маяков: там должен гореть ровно один из них '
+        '(или нечётное их число). Разберите эти случаи и переходите к соседним буям.',
+        'Переключение одного маяка меняет цвет ровно тех буёв, что в его зоне. Выпишите эти наборы '
+        'и подберите такие, чтобы каждый буй переключился нечётное число раз.',
     ),
-    # Уровень 2: круговой и направленный секторный маяк
     (
-        ('C', 'Круговой маяк', 'circle', 2.9, 0.0, 360.0, 5, 3, '#004278'),
-        ('E', 'Сектор Восток', 'sector', 4.6, -55.0, 65.0, 3, 3, '#4bbecf'),
+        'Хитрость: правило «нечётное число огней» осталось, но хотят света не все. Буй Tk должен получить '
+        'нечётный сигнал только тогда, когда маяк Sk горел в прошлых вратах (смотрите журнал). Остальным нужен чётный.',
+        'Сначала выпишите желаемый цвет сигнала для каждого буя: 1 или 0. Затем для каждого буя запишите '
+        'равенство: сумма неизвестных его маяков даёт это число по чётности.',
+        'Складывайте два равенства: общие неизвестные пропадают, потому что дважды равно нулю. '
+        'Так исключайте по одной неизвестной.',
     ),
-    # Уровень 3: круговой и два противоположных секторных маяка
     (
-        ('C', 'Круговой маяк', 'circle', 2.7, 0.0, 360.0, 4, 3, '#004278'),
-        ('E', 'Сектор Восток', 'sector', 4.6, -50.0, 70.0, 3, 3, '#4bbecf'),
-        ('W', 'Сектор Запад', 'sector', 4.6, 110.0, 230.0, 3, 3, '#765184'),
+        'Хитрость: линзы вывернуты. Маяк освещает всё ВНЕ своей нарисованной зоны. А нечётный сигнал '
+        'нужен буям Tk, чей маяк Sk в прошлых вратах был ВЫКЛЮЧЕН.',
+        'Не переписывайте все зоны. Если горит чётное число маяков, «вне зоны» по чётности совпадает с '
+        '«внутри зоны»; если нечётное, всё переворачивается. Решите оба случая и отбросьте противоречивый.',
+        'После решения посчитайте включённые маяки: их чётность должна совпасть с выбранным случаем.',
     ),
-    # Уровень 4: дорогой круговой + два широких сектора (север / юг)
     (
-        ('C', 'Круговой маяк', 'circle', 3.3, 0.0, 360.0, 7, 2, '#004278'),
-        ('N', 'Сектор Север', 'sector', 4.8, 15.0, 165.0, 4, 3, '#4bbecf'),
-        ('S', 'Сектор Юг', 'sector', 4.8, 195.0, 345.0, 4, 3, '#765184'),
+        'Хитрость: теперь сигнал считается по остатку от деления на 3, у маяка сила 1 или 2. Буй Tk хочет '
+        'остаток, равный числу маяков из прошлых врат, в чьих обычных зонах он лежит.',
+        'Неизвестная каждого маяка: 0, 1 или 2. Прибавить равенство дважды значит вычесть его. '
+        'Начните с буя с самым коротким равенством.',
+        'Выразите всё через одну или две неизвестные и переберите только их три значения.',
     ),
-    # Уровень 5: олимпиадный набор с асимметричными ценами и секторами
     (
-        ('C', 'Круговой маяк', 'circle', 3.5, 0.0, 360.0, 8, 2, '#004278'),
-        ('E', 'Сектор Восток', 'sector', 5.0, -60.0, 60.0, 4, 3, '#4bbecf'),
-        ('N', 'Сектор Север', 'sector', 5.0, 60.0, 180.0, 5, 3, '#765184'),
+        'Хитрость: маяк Sk светит по зоне следующего по номеру маяка (последний берёт зону S1). '
+        'Буй T1 хочет силу последнего маяка из прошлых врат, T2 предпоследнего и так далее.',
+        'Перенумеруйте столбцы: в равенствах прошлых врат замените зону S2 на неизвестную маяка S1, '
+        'зону S3 на S2 и так по кругу. Дальше исключайте как раньше по модулю 3.',
+        'Проверьте один буй: найдите маяки, чьи СЛЕДУЮЩИЕ по номеру зоны его содержат, и сложите силы.',
+    ),
+    (
+        'Хитрость: круг повернулся назад, маяк Sk светит по зоне предыдущего (S1 берёт зону последнего). '
+        'Буй Tk хочет остаток суммы сил маяка Sk из двух прошлых врат по модулю 3.',
+        'Сначала сложите две последние записи журнала по модулю 3: это правые части. '
+        'Потом соберите равенства с зонами, сдвинутыми назад.',
+        'Если два равенства отличаются одной-двумя неизвестными, вычтите их: так система тает быстрее всего.',
     ),
 )
 
-TEXT_ASSIGNMENT_RE = re.compile(r'^([A-Za-z][A-Za-z0-9]*)\s*[@:=]\s*([A-Za-z]\d+)$')
 
-
-def _point_in_ellipse(px: float, py: float, ellipse: State) -> bool:
-    """Проверить попадание точки (px, py) внутрь повёрнутого эллипса помех."""
-    dx = px - float(ellipse['cx'])
-    dy = py - float(ellipse['cy'])
-    rad = math.radians(-float(ellipse['rotation']))
-    cos_a = math.cos(rad)
-    sin_a = math.sin(rad)
-    rx_local = dx * cos_a - dy * sin_a
-    ry_local = dx * sin_a + dy * cos_a
-    rx = float(ellipse['rx'])
-    ry = float(ellipse['ry'])
-    return (rx_local / rx) ** 2 + (ry_local / ry) ** 2 <= 1.0 + EPS
-
-
-def _angle_in_sector(angle_deg: float, start_deg: float, end_deg: float) -> bool:
-    """Проверить принадлежность полярного угла дуге [start_deg, end_deg] (против часовой)."""
-    norm_start = start_deg % 360.0
-    sweep = (end_deg - start_deg) % 360.0
-    if sweep <= EPS:
-        return True
-    rel = (angle_deg - norm_start) % 360.0
-    return rel <= sweep + 1e-4 or rel >= 360.0 - 1e-4
-
-
-def _beacon_covers_point(site: State, beacon: State, target: State) -> bool:
-    """Проверить, покрывает ли маяк из опорного узла заданную контрольную точку."""
-    dx = float(target['x']) - float(site['x'])
-    dy = float(target['y']) - float(site['y'])
-    dist = math.hypot(dx, dy)
-    if dist > float(beacon['radius']) + EPS:
+def _covers(site: State, target: State) -> bool:
+    dx, dy = target['x'] - site['x'], target['y'] - site['y']
+    if math.hypot(dx, dy) > site['r']:
         return False
-    if beacon['shape'] == 'circle' or dist <= EPS:
+    if site['shape'] == 'circle':
         return True
-    angle_deg = math.degrees(math.atan2(dy, dx))
-    return _angle_in_sector(angle_deg, float(beacon['start_angle']), float(beacon['end_angle']))
+    return (math.degrees(math.atan2(dy, dx)) - site['start']) % 360 <= 120
 
 
-def _coverage_mask(site: State, beacon: State, targets: list[State]) -> int:
-    """Вычислить битовую маску контрольных точек, покрываемых маяком в узле."""
-    mask = 0
-    for idx, target in enumerate(targets):
-        if _beacon_covers_point(site, beacon, target):
-            mask |= 1 << idx
-    return mask
+def _clear_cut(site: State, x: int, y: int) -> bool:
+    """Точка не лежит у самой границы зоны: ответ виден по чертежу."""
+    dx, dy = x - site['x'], y - site['y']
+    if abs(math.hypot(dx, dy) - site['r']) < 0.2:
+        return False
+    if site['shape'] == 'circle' or not (dx or dy):
+        return bool(dx or dy)
+    angle = math.degrees(math.atan2(dy, dx))
+    return all(abs((angle - edge + 180) % 360 - 180) > 4 for edge in (site['start'], site['start'] + 120))
 
 
-def _solve_exact(
-    sites: list[State], beacons: list[State], targets: list[State], max_beacons: int
-) -> tuple[int | None, list[dict[str, str]], int, int]:
-    """Точный решатель методом ветвей и границ с подсчётом числа оптимумов.
-
-    Возвращает кортеж:
-    (минимальная_стоимость, эталонная_расстановка, число_оптимальных_решений, число_субоптимальных_покрытий).
-    """
-    active_sites = [site for site in sites if not site.get('blocked')]
-    full_mask = (1 << len(targets)) - 1
-    if full_mask == 0 or not active_sites:
-        return None, [], 0, 0
-
-    # Для каждого активного узла заранее строим непустые варианты установки маяков.
-    site_options: list[list[tuple[int, str, int, int]]] = []
-    for site in active_sites:
-        opts: list[tuple[int, str, int, int]] = []
-        for b_idx, beacon in enumerate(beacons):
-            mask = _coverage_mask(site, beacon, targets)
-            if mask:
-                opts.append((b_idx, str(beacon['id']), int(beacon['cost']), mask))
-        opts.sort(key=lambda item: (item[2], -item[3].bit_count()))
-        site_options.append(opts)
-
-    # Суффиксные объединения масок для гарантированного отсечения недостижимых ветвей.
-    n_sites = len(active_sites)
-    suffix_union = [0] * (n_sites + 1)
-    for idx in range(n_sites - 1, -1, -1):
-        union_here = suffix_union[idx + 1]
-        for _b_idx, _bid, _cost, mask in site_options[idx]:
-            union_here |= mask
-        suffix_union[idx] = union_here
-
-    if suffix_union[0] != full_mask:
-        return None, [], 0, 0
-
-    limits = [int(beacon['limit']) for beacon in beacons]
-    best_cost: int | None = None
-    best_solutions: list[dict[str, str]] = []
-    suboptimal_found = 0
-
-    def dfs(
-        idx: int, covered: int, used_beacons: int, cost: int, counts: list[int], chosen: list[tuple[str, str]]
-    ) -> None:
-        nonlocal best_cost, suboptimal_found
-
-        if covered == full_mask:
-            solution = {site_id: beacon_id for site_id, beacon_id in chosen}
-            if best_cost is None or cost < best_cost:
-                if best_cost is not None:
-                    suboptimal_found += len(best_solutions)
-                best_cost = cost
-                best_solutions.clear()
-                best_solutions.append(solution)
-            elif cost == best_cost:
-                if len(best_solutions) < 3:
-                    best_solutions.append(solution)
-            else:
-                suboptimal_found += 1
-            return
-
-        if idx >= n_sites or used_beacons >= max_beacons:
-            return
-        if (covered | suffix_union[idx]) != full_mask:
-            return
-        if best_cost is not None and cost > best_cost:
-            return
-
-        site_id = str(active_sites[idx]['id'])
-        for b_idx, beacon_id, b_cost, mask in site_options[idx]:
-            if counts[b_idx] >= limits[b_idx]:
-                continue
-            new_covered = covered | mask
-            if new_covered == covered:
-                continue
-            next_cost = cost + b_cost
-            if best_cost is not None and next_cost > best_cost:
-                continue
-            counts[b_idx] += 1
-            chosen.append((site_id, beacon_id))
-            dfs(idx + 1, new_covered, used_beacons + 1, next_cost, counts, chosen)
-            chosen.pop()
-            counts[b_idx] -= 1
-
-        dfs(idx + 1, covered, used_beacons, cost, counts, chosen)
-
-    dfs(0, 0, 0, 0, [0] * len(beacons), [])
-    return best_cost, best_solutions, len(best_solutions), suboptimal_found
-
-
-def _solve_greedy_cost(
-    sites: list[State], beacons: list[State], targets: list[State], max_beacons: int
-) -> int | None:
-    """Наивный жадный алгоритм (максимум новых точек на единицу стоимости) для проверки нетривиальности."""
-    active_sites = [site for site in sites if not site.get('blocked')]
-    full_mask = (1 << len(targets)) - 1
-    covered = 0
-    total_cost = 0
-    used_sites: set[str] = set()
-    used_counts = {str(b['id']): 0 for b in beacons}
-
-    for _ in range(max_beacons):
-        if covered == full_mask:
-            return total_cost
-        best_choice: tuple[float, int, str, str, int] | None = None
-        for site in active_sites:
-            sid = str(site['id'])
-            if sid in used_sites:
-                continue
-            for beacon in beacons:
-                bid = str(beacon['id'])
-                if used_counts[bid] >= int(beacon['limit']):
-                    continue
-                mask = _coverage_mask(site, beacon, targets)
-                gain = (mask & ~covered).bit_count()
-                if gain <= 0:
-                    continue
-                ratio = gain / float(beacon['cost'])
-                candidate = (ratio, -int(beacon['cost']), sid, bid, mask)
-                if best_choice is None or candidate[:2] > best_choice[:2]:
-                    best_choice = candidate
-        if best_choice is None:
+def _solve(columns: list[list[int]], rhs: list[int], mod: int) -> list[int] | None:
+    """Метод Гаусса для квадратной системы; None, если решение не единственно."""
+    n = len(rhs)
+    rows = [[columns[j][i] % mod for j in range(n)] + [rhs[i] % mod] for i in range(n)]
+    for col in range(n):
+        pivot = next((r for r in range(col, n) if rows[r][col]), None)
+        if pivot is None:
             return None
-        _ratio, _neg_cost, sid, bid, mask = best_choice
-        cost_val = next(int(b['cost']) for b in beacons if str(b['id']) == bid)
-        used_sites.add(sid)
-        used_counts[bid] += 1
-        covered |= mask
-        total_cost += cost_val
-
-    return total_cost if covered == full_mask else None
-
-
-def _evaluate_placements(
-    placements: dict[str, str], sites: list[State], beacons: list[State], targets: list[State]
-) -> tuple[list[str], int, list[tuple[str, str]]]:
-    """Вычислить список покрытых целей, суммарную стоимость и пары лучей (узел -> цель)."""
-    site_by_id = {str(site['id']): site for site in sites}
-    beacon_by_id = {str(beacon['id']): beacon for beacon in beacons}
-    covered_ids: set[str] = set()
-    rays: list[tuple[str, str]] = []
-    total_cost = 0
-
-    for site_id, beacon_id in sorted(placements.items()):
-        site = site_by_id.get(site_id)
-        beacon = beacon_by_id.get(beacon_id)
-        if site is None or beacon is None or site.get('blocked'):
-            continue
-        total_cost += int(beacon['cost'])
-        for target in targets:
-            if _beacon_covers_point(site, beacon, target):
-                tid = str(target['id'])
-                covered_ids.add(tid)
-                rays.append((site_id, tid))
-
-    return sorted(covered_ids), total_cost, rays
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        inverse = pow(rows[col][col], -1, mod)
+        rows[col] = [v * inverse % mod for v in rows[col]]
+        for r in range(n):
+            if r != col and rows[r][col]:
+                factor = rows[r][col]
+                rows[r] = [(a - factor * b) % mod for a, b in zip(rows[r], rows[col], strict=True)]
+    return [row[n] for row in rows]
 
 
-def _format_assignment(placements: dict[str, str]) -> str:
-    return ', '.join(f'{beacon_id}@{site_id}' for site_id, beacon_id in sorted(placements.items()))
+def _gate_system(gate: int, base: list[list[int]], solved: list[list[int]]) -> tuple[list[list[int]], list[int]]:
+    n = len(base)
+    if gate == 0:
+        return base, [1] * n
+    if gate == 1:
+        return base, list(solved[0])
+    if gate == 2:
+        return [[1 - v for v in col] for col in base], [1 - v for v in solved[1]]
+    if gate == 3:
+        return base, [sum(base[j][i] for j in range(n) if solved[2][j]) % 3 for i in range(n)]
+    if gate == 4:
+        return [base[(j + 1) % n] for j in range(n)], solved[3][::-1]
+    return [base[(j - 1) % n] for j in range(n)], [(a + b) % 3 for a, b in zip(solved[3], solved[4], strict=True)]
 
 
-def _beacon_specs_for_level(difficulty: int) -> list[State]:
-    raw_specs = BEACON_CATALOG[difficulty - 1]
-    return [
-        {
-            'id': bid,
-            'label': label,
-            'shape': shape,
-            'radius': radius,
-            'start_angle': start_deg,
-            'end_angle': end_deg,
-            'cost': cost,
-            'limit': limit,
-            'color': color,
-        }
-        for bid, label, shape, radius, start_deg, end_deg, cost, limit, color in raw_specs
-    ]
+def _chain(base: list[list[int]], gates: int) -> list[State] | None:
+    solved: list[list[int]] = []
+    chain: list[State] = []
+    for gate in range(gates):
+        columns, rhs = _gate_system(gate, base, solved)
+        mod = GATES[gate][1]
+        solution = _solve(columns, rhs, mod)
+        if solution is None or not any(rhs) or sum(1 for v in solution if v) < 2:
+            return None
+        solved.append(solution)
+        chain.append({'mod': mod, 'columns': columns, 'rhs': rhs,
+                      'layout': {f'S{j + 1}': f'P{v}' for j, v in enumerate(solution) if v}})
+    return chain
 
 
-def _build_candidate(difficulty: int, rng: random.Random) -> tuple[State, State, str]:
-    """Построить один геометрический вариант для заданного уровня сложности с помощью rng ядра."""
-    targets_count, active_sites_count, _min_opt, max_beacons, _trap = LEVEL_SPECS[difficulty - 1]
-    beacons = _beacon_specs_for_level(difficulty)
+def _satisfied(rule: State, placements: dict[str, str], n: int) -> list[str]:
+    result = []
+    for i in range(n):
+        signal = sum(int(p[1]) * rule['columns'][int(s[1:]) - 1][i] for s, p in placements.items())
+        if signal % rule['mod'] == rule['rhs'][i]:
+            result.append(f'T{i + 1}')
+    return result
 
-    # Эллиптическая зона помех: центр внутри плоскости, наклон на уровнях 3–5.
-    ellipse = {
-        'cx': float(rng.choice((3, 4, 5, 6, 7))),
-        'cy': float(rng.choice((3, 4, 5))),
-        'rx': 1.25 if difficulty <= 2 else 1.45,
-        'ry': 0.85 if difficulty <= 2 else 1.0,
-        'rotation': 0.0 if difficulty <= 2 else float(rng.choice((-25, -15, 15, 25))),
-    }
 
-    # Доступные целочисленные координаты внутри полигона.
-    grid_points = [(x, y) for x in range(1, 10) for y in range(1, 8) if not ((x in (1, 9)) and (y in (1, 7)))]
-    outside_ellipse = [pt for pt in grid_points if not _point_in_ellipse(pt[0], pt[1], ellipse)]
-    inside_ellipse = [pt for pt in grid_points if _point_in_ellipse(pt[0], pt[1], ellipse)]
+def _beacons(mod: int, n: int) -> list[State]:
+    return [{'id': f'P{p}', 'label': f'Огонь силы {p}', 'power': p, 'limit': n} for p in range(1, mod)]
 
-    rng.shuffle(outside_ellipse)
-    chosen_sites_coords = sorted(outside_ellipse[:active_sites_count])
-    used_set = set(chosen_sites_coords)
-    remaining_for_targets = [pt for pt in outside_ellipse[active_sites_count:] if pt not in used_set]
-    rng.shuffle(remaining_for_targets)
-    chosen_targets_coords = sorted(remaining_for_targets[:targets_count])
 
-    sites: list[State] = []
-    for idx, (sx, sy) in enumerate(chosen_sites_coords, start=1):
-        sites.append({'id': f'S{idx}', 'x': float(sx), 'y': float(sy), 'blocked': False})
+def _format(layout: dict[str, str]) -> str:
+    return ', '.join(f'{p}@{s}' for s, p in sorted(layout.items()))
 
-    # Добавляем заблокированный узел в зоне помех для наглядного геометрического ограничения.
-    blocked_coord = inside_ellipse[0] if inside_ellipse else (int(ellipse['cx']), int(ellipse['cy']))
-    sites.append(
-        {
-            'id': f'S{len(sites) + 1}',
-            'x': float(blocked_coord[0]),
-            'y': float(blocked_coord[1]),
-            'blocked': True,
-        }
-    )
 
-    targets = [
-        {'id': f'T{idx}', 'x': float(tx), 'y': float(ty)}
-        for idx, (tx, ty) in enumerate(chosen_targets_coords, start=1)
-    ]
-
-    best_cost, best_solutions, opt_count, subopt_count = _solve_exact(sites, beacons, targets, max_beacons)
-    greedy_cost = _solve_greedy_cost(sites, beacons, targets, max_beacons)
-
-    beacon_parts: list[str] = []
-    for b in beacons:
-        if b['shape'] == 'circle':
-            geom = f'круг R={b["radius"]}'
-        else:
-            geom = f'сектор R={b["radius"]}, углы {int(b["start_angle"])}°..{int(b["end_angle"])}°'
-        beacon_parts.append(f'{b["id"]} — {b["label"]} ({geom}, цена {b["cost"]}, лимит {b["limit"]})')
-    beacon_desc = '; '.join(beacon_parts)
-    prompt = (
-        f'Уровень {difficulty}. На координатной плоскости отмечены {len(targets)} контрольные точки '
-        f'(T1–T{len(targets)}) и опорные узлы (S1–S{len(sites)}). '
-        f'В узел, попавший в эллиптическую зону помех, устанавливать маяки нельзя. '
-        f'Доступные маяки: {beacon_desc}. Максимум маяков на поле: {max_beacons}. '
-        f'Перетащите маяки на опорные узлы так, чтобы покрыть ВСЕ контрольные точки за минимальную '
-        f'суммарную стоимость, затем нажмите «Отправить расстановку» или введите /answer done.'
-    )
-
-    public_state: State = {
-        'difficulty': difficulty,
-        'targets': targets,
-        'sites': sites,
-        'beacons': beacons,
-        'ellipse': ellipse,
-        'max_beacons': max_beacons,
-        'placements': {},
-        'covered_targets': [],
-        'total_cost': 0,
-        'moves_count': 0,
-    }
-    optimal_layout = best_solutions[0] if best_solutions else {}
-    private_state: State = {
-        'difficulty': difficulty,
-        'targets': targets,
-        'sites': sites,
-        'beacons': beacons,
-        'ellipse': ellipse,
-        'max_beacons': max_beacons,
-        'optimal_cost': best_cost,
-        'optimal_placements': optimal_layout,
-        'optimal_count': opt_count,
-        'suboptimal_count': subopt_count,
-        'greedy_cost': greedy_cost,
-        'reference_answer': _format_assignment(optimal_layout) if optimal_layout else '',
-        'history': [],
-    }
-    return public_state, private_state, prompt
+def _zone_text(site: State) -> str:
+    shape = 'круг' if site['shape'] == 'circle' else f'сектор {site["start"]}°..{site["start"] + 120}°'
+    return f'{shape}, радиус {site["r"]}'
 
 
 class BeaconGeometryPlugin(TaskPlugin):
-    """Однофайловый плагин задачи оптимального геометрического покрытия маяками."""
-
     meta = PluginMeta(
         name='beacon_geometry',
-        title='Оптимальное покрытие маяками',
-        version='1.0.0',
+        title='Маяки: ночные врата',
+        version='3.0.0',
         author='Команда ИТ-специалитета Университета «Сириус»',
-        description=(
-            'Планиметрическая задача оптимизации (Тип 3): расставьте круговые и секторные маяки '
-            'перетаскиванием на узлы плоскости, чтобы покрыть все контрольные точки с минимальной '
-            'суммарной стоимостью в обход эллиптической зоны помех.'
-        ),
+        description='Многоэтапная головоломка: от 2 до 6 врат со скрытыми правилами света.',
         toolkit_version=TOOLKIT_VERSION,
         default_weight=10,
         aliases=('beacons', 'маяки'),
     )
 
     def generate_variant(self, difficulty: int, rng: random.Random, context: State) -> GeneratedVariant:
-        _ = context
         if not 1 <= difficulty <= 5:
             raise ValueError('Уровень сложности должен быть от 1 до 5.')
-
-        fallback_variant: GeneratedVariant | None = None
-        for _attempt in range(180):
-            public_state, private_state, prompt = _build_candidate(difficulty, rng)
-            variant = GeneratedVariant(
-                prompt=prompt,
-                public_state=public_state,
-                private_state=private_state,
-                response_hint='/answer done (или перечислите расстановку, напр. C@S1, E@S4)',
+        n, gates = SIZES[difficulty - 1], difficulty + 1
+        grid = [(x, y) for x in range(1, 10) for y in range(1, 7)]
+        for _ in range(4000):
+            reef = {'cx': rng.choice((4, 5, 6)), 'cy': rng.choice((3, 4))}
+            inside = [(x, y) for x, y in grid if ((x - reef['cx']) / 1.3) ** 2 + ((y - reef['cy']) / 0.9) ** 2 <= 1]
+            free = [p for p in grid if p not in inside]
+            rng.shuffle(free)
+            sites = []
+            for j, (x, y) in enumerate(sorted(free[:n])):
+                shape = 'circle' if j == 0 else 'sector' if j == 1 else rng.choice(('circle', 'sector'))
+                sites.append({'id': f'S{j + 1}', 'x': x, 'y': y, 'shape': shape, 'blocked': False,
+                              'r': rng.choice((2.5, 3.2, 3.8)) if shape == 'circle' else rng.choice((4.6, 5.6)),
+                              'start': rng.choice((-60, 30, 120, 210))})
+            pool = [p for p in free[n:] if all(_clear_cut(s, *p) for s in sites)]
+            if len(pool) < n:
+                continue
+            chain = None
+            # Для одной расстановки маяков пробуем много наборов буёв.
+            for _pick in range(60):
+                chosen = sorted(rng.sample(pool, n))
+                targets = [{'id': f'T{i + 1}', 'x': x, 'y': y} for i, (x, y) in enumerate(chosen)]
+                base = [[int(_covers(site, t)) for t in targets] for site in sites]
+                if all(1 <= sum(col) <= n - 2 for col in base) and sum(sum(col) == 1 for col in base) <= 1:
+                    chain = _chain(base, gates)
+                if chain is not None:
+                    break
+            if chain is None:
+                continue
+            bx, by = inside[0]
+            sites.append({'id': f'S{n + 1}', 'x': bx, 'y': by, 'shape': 'circle', 'r': 0, 'start': 0,
+                          'blocked': True})
+            public = {'difficulty': difficulty, 'gates': gates, 'gate': 0, 'solved': False, 'sites': sites,
+                      'targets': targets, 'reef': reef, 'placements': {}, 'satisfied': [], 'log': [],
+                      'beacons': _beacons(2, n)}
+            private = {'chain': chain, 'history': [],
+                       'reference_answer': ' | '.join(_format(g['layout']) for g in chain)}
+            prompt = (
+                f'Уровень {difficulty}. «Ночные врата»: пройдите {gates} врат. Ставьте огни на маяки S так, '
+                f'чтобы ВСЕ {n} буёв T стали зелёными. Почему буй зеленеет, не сказано: у каждых врат своя '
+                'тайна, а от смотрителя осталась лишь загадка. Зоны маяков нарисованы пунктиром. Когда все буи '
+                'зелёные, врата открываются сами, расстановка записывается в журнал, и он понадобится дальше. '
+                'На последних вратах отправьте /answer done. Застряли — спросите ассистента.\n'
+                f'Загадка первых врат: {GATES[0][2]}'
             )
-            validation = self.validate_variant(variant, difficulty)
-            if validation.valid:
-                return variant
-            if private_state['optimal_count'] == 1 and private_state['optimal_cost'] is not None:
-                fallback_variant = variant
-
-        if fallback_variant is not None:
-            return fallback_variant
-        raise RuntimeError(f'Не удалось сгенерировать однозначный вариант для уровня {difficulty}.')
+            return GeneratedVariant(prompt=prompt, public_state=public, private_state=private,
+                                    response_hint='/answer done после открытия последних врат')
+        raise RuntimeError(f'Не удалось сгенерировать вариант уровня {difficulty}.')
 
     def validate_variant(self, variant: GeneratedVariant, difficulty: int) -> VariantValidation:
-        """Проверить существование, нетривиальность и единственность оптимального решения."""
-        if not 1 <= difficulty <= 5:
-            return VariantValidation(False, 'invalid_difficulty')
-        _t_cnt, _s_cnt, min_opt_beacons, max_beacons, require_trap = LEVEL_SPECS[difficulty - 1]
-        priv = variant.private_state
-        pub = variant.public_state
-
-        opt_cost = priv.get('optimal_cost')
-        opt_count = int(priv.get('optimal_count') or 0)
-        opt_placements = priv.get('optimal_placements') or {}
-        if opt_cost is None or not opt_placements:
-            return VariantValidation(False, 'no_solution')
-        if opt_count != 1:
-            return VariantValidation(False, f'non_unique_optimum:{opt_count}')
-        if len(opt_placements) < min_opt_beacons or len(opt_placements) > max_beacons:
-            return VariantValidation(False, 'trivial_or_exceeds_budget')
-
-        # На уровнях 2+ требуем наличия хотя бы одного секторного маяка в оптимуме для разнообразия.
-        if difficulty >= 2:
-            beacons_by_id = {str(b['id']): b for b in pub.get('beacons', [])}
-            has_sector = any(
-                beacons_by_id.get(bid, {}).get('shape') == 'sector' for bid in opt_placements.values()
-            )
-            if not has_sector:
-                return VariantValidation(False, 'missing_sector_in_optimum')
-
-        # На уровнях 4–5 требуем нетривиальности (жадный алгоритм ошибается или есть субоптимальные покрытия).
-        greedy_cost = priv.get('greedy_cost')
-        subopt_count = int(priv.get('suboptimal_count') or 0)
-        if require_trap and not ((greedy_cost is None or greedy_cost > opt_cost) or subopt_count >= 2):
-            return VariantValidation(False, 'too_easy_for_level')
-
-        # Перепроверяем, что эталон действительно покрывает все цели.
-        covered, cost, _rays = _evaluate_placements(
-            opt_placements, pub['sites'], pub['beacons'], pub['targets']
-        )
-        if len(covered) != len(pub['targets']) or cost != opt_cost:
-            return VariantValidation(False, 'reference_mismatch')
-
-        return VariantValidation(
-            True,
-            'ok',
-            metrics={
-                'optimal_cost': opt_cost,
-                'optimal_beacons': len(opt_placements),
-                'optimal_count': opt_count,
-                'greedy_cost': greedy_cost,
-            },
-        )
-
-    def _parse_text_placements(
-        self, answer: str, sites: list[State], beacons: list[State]
-    ) -> dict[str, str] | None:
-        cleaned = answer.strip()
-        if not cleaned:
-            return None
-        valid_sites = {str(s['id']).upper(): str(s['id']) for s in sites if not s.get('blocked')}
-        valid_beacons = {str(b['id']).upper(): str(b['id']) for b in beacons}
-        parsed: dict[str, str] = {}
-        tokens = [token.strip() for token in re.split(r'[,;\s]+', cleaned) if token.strip()]
-        if not tokens:
-            return None
-        for token in tokens:
-            match = TEXT_ASSIGNMENT_RE.match(token)
-            if not match:
-                return None
-            raw_b, raw_s = match.group(1).upper(), match.group(2).upper()
-            if raw_b not in valid_beacons or raw_s not in valid_sites:
-                return None
-            site_id = valid_sites[raw_s]
-            if site_id in parsed:
-                return None
-            parsed[site_id] = valid_beacons[raw_b]
-        return parsed
+        chain = variant.private_state.get('chain') or []
+        if len(chain) != difficulty + 1:
+            return VariantValidation(False, 'wrong_gate_count')
+        for rule in chain:
+            n = len(rule['rhs'])
+            if _solve(rule['columns'], rule['rhs'], rule['mod']) is None:
+                return VariantValidation(False, 'not_unique')
+            if len(_satisfied(rule, rule['layout'], n)) != n:
+                return VariantValidation(False, 'reference_fails')
+        return VariantValidation(True, 'ok')
 
     def check_answer(self, answer: str, private_state: State, public_state: State) -> AnswerCheckResult:
-        """Автоматически проверить расстановку участника по точным условиям и минимальной стоимости."""
+        chain = private_state['chain']
         cleaned = answer.strip()
-        sites = private_state['sites']
-        beacons = private_state['beacons']
-        targets = private_state['targets']
-        max_beacons = int(private_state['max_beacons'])
-        optimal_cost = int(private_state['optimal_cost'])
-
-        if cleaned.casefold() in {'done', 'готово', 'готов', 'submit'}:
-            placements = dict(public_state.get('placements') or {})
-            source_mode = 'scene'
+        if cleaned.casefold() in {'done', 'готово', 'submit'}:
+            correct = bool(public_state.get('solved'))
+            passed = len(public_state.get('log') or [])
         else:
-            parsed = self._parse_text_placements(cleaned, sites, beacons)
-            if parsed is None:
-                return AnswerCheckResult(
-                    correct=False,
-                    continuous_score=0.0,
-                    feedback=(
-                        'Не удалось распознать ответ. Соберите расстановку перетаскиванием и введите '
-                        '/answer done, либо укажите пары вида C@S1, E@S4.'
-                    ),
-                    reason='invalid_format',
-                    efficient=False,
-                )
-            placements = parsed
-            source_mode = 'text'
-
-        # Проверка ограничений по числу маяков и лимитам типов.
-        if len(placements) > max_beacons:
-            return AnswerCheckResult(
-                correct=False,
-                continuous_score=0.0,
-                feedback=f'Превышен лимит маяков: установлено {len(placements)} из {max_beacons}.',
-                reason='beacon_limit_exceeded',
-                efficient=False,
-            )
-
-        counts: dict[str, int] = {}
-        limits = {str(b['id']): int(b['limit']) for b in beacons}
-        for bid in placements.values():
-            counts[bid] = counts.get(bid, 0) + 1
-            if counts[bid] > limits.get(bid, 0):
-                return AnswerCheckResult(
-                    correct=False,
-                    continuous_score=0.0,
-                    feedback=f'Превышен лимит маяков типа {bid}.',
-                    reason='type_limit_exceeded',
-                    efficient=False,
-                )
-
-        covered, total_cost, _rays = _evaluate_placements(placements, sites, beacons, targets)
-        all_covered = len(covered) == len(targets)
-
-        if not all_covered:
-            ratio = len(covered) / max(1, len(targets))
-            return AnswerCheckResult(
-                correct=False,
-                continuous_score=round(ratio * 0.3, 3),
-                feedback=(
-                    f'Покрыто только {len(covered)} из {len(targets)} контрольных точек. '
-                    'Для верного решения должны быть покрыты все цели.'
-                ),
-                reason='incomplete_coverage',
-                efficient=False,
-                metrics={
-                    'covered_count': len(covered),
-                    'targets_count': len(targets),
-                    'participant_cost': total_cost,
-                    'optimal_cost': optimal_cost,
-                    'source_mode': source_mode,
-                },
-            )
-
-        if total_cost == optimal_cost:
-            return AnswerCheckResult(
-                correct=True,
-                continuous_score=1.0,
-                feedback=(
-                    f'Верно! Все {len(targets)} контрольные точки покрыты за оптимальную '
-                    f'минимальную стоимость {total_cost}.'
-                ),
-                reason='optimal_solution',
-                efficient=True,
-                metrics={
-                    'covered_count': len(covered),
-                    'targets_count': len(targets),
-                    'participant_cost': total_cost,
-                    'optimal_cost': optimal_cost,
-                    'cost_ratio': 1.0,
-                    'source_mode': source_mode,
-                },
-            )
-
-        partial = round(min(0.75, (optimal_cost / max(1, total_cost)) * 0.75), 3)
+            passed = 0
+            parts = cleaned.split('|')
+            for rule, part in zip(chain, parts, strict=False):
+                pairs = re.findall(r'(P[12])\s*@\s*(S\d+)', part.upper())
+                if {s: p for p, s in pairs} != rule['layout'] or len(pairs) != len(rule['layout']):
+                    break
+                passed += 1
+            correct = passed == len(chain) == len(parts)
         return AnswerCheckResult(
-            correct=False,
-            continuous_score=partial,
-            feedback=(
-                f'Все {len(targets)} контрольные точки покрыты, но суммарная стоимость {total_cost} '
-                'не является минимальной. Существует более дешёвая расстановка.'
-            ),
-            reason='suboptimal_cost',
-            efficient=False,
-            metrics={
-                'covered_count': len(covered),
-                'targets_count': len(targets),
-                'participant_cost': total_cost,
-                'optimal_cost': optimal_cost,
-                'cost_ratio': round(total_cost / max(1, optimal_cost), 3),
-                'source_mode': source_mode,
-            },
+            correct=correct,
+            continuous_score=1.0 if correct else round(0.8 * passed / len(chain), 3),
+            feedback='Все врата открыты. Путь свободен!' if correct
+            else f'Открыто врат: {passed} из {len(chain)}. Нужно пройти все.',
+            reason='all_gates_open' if correct else 'gates_closed',
+            efficient=correct,
         )
 
     def apply_action(
         self, action_type: str, payload: State, public_state: State, private_state: State
     ) -> PluginActionResult:
-        """Обработать drag-and-drop перенос (drop/move/remove), отмену хода (undo) и сброс (reset)."""
-        sites = public_state['sites']
-        beacons = public_state['beacons']
-        targets = public_state['targets']
-        max_beacons = int(public_state['max_beacons'])
-        placements = dict(public_state.get('placements') or {})
+        placements = dict(public_state['placements'])
         history = list(private_state.get('history') or [])
 
-        site_by_id = {str(s['id']): s for s in sites}
-        beacon_by_id = {str(b['id']): b for b in beacons}
+        def refuse(reason: str, message: str) -> PluginActionResult:
+            return PluginActionResult(public_state=public_state, private_state=private_state,
+                                      accepted=False, reason=reason, message=message)
 
-        def _commit(next_placements: dict[str, str], next_history: list[dict[str, str]], msg: str, norm: str):
-            covered, total_cost, _rays = _evaluate_placements(next_placements, sites, beacons, targets)
-            next_public = {
-                **public_state,
-                'placements': next_placements,
-                'covered_targets': covered,
-                'total_cost': total_cost,
-                'moves_count': int(public_state.get('moves_count') or 0) + 1,
-            }
-            next_private = {**private_state, 'history': next_history}
-            return PluginActionResult(
-                public_state=next_public,
-                private_state=next_private,
-                accepted=True,
-                reason='ok',
-                message=msg,
-                normalized_input=norm,
-            )
-
-        if action_type == 'reset':
-            if not placements:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='already_empty',
-                    message='Поле уже пустое.',
-                )
-            history.append(dict(placements))
-            return _commit({}, history, 'Все маяки сняты с поля.', 'reset')
-
+        if public_state.get('solved'):
+            return refuse('already_solved', 'Все врата открыты. Отправьте /answer done.')
         if action_type == 'undo':
             if not history:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='nothing_to_undo',
-                    message='Нет ходов для отмены.',
-                )
-            previous = history.pop()
-            return _commit(previous, history, 'Последний ход отменён.', 'undo')
-
+                return refuse('nothing_to_undo', 'В этих вратах нечего отменять.')
+            return self._commit(history.pop(), history, public_state, private_state, 'Ход отменён.', 'undo')
+        if action_type == 'reset':
+            if not placements:
+                return refuse('already_empty', 'Поле уже пустое.')
+            history.append(placements)
+            return self._commit({}, history, public_state, private_state, 'Все огни погашены.', 'reset')
         if action_type != 'apply_op':
-            return PluginActionResult(
-                public_state=public_state,
-                private_state=private_state,
-                accepted=False,
-                reason='action_not_supported',
-                message='Используйте перетаскивание маяков, /op, /undo или /reset.',
-            )
+            return refuse('action_not_supported', 'Используйте перетаскивание, /op, /undo или /reset.')
 
-        op_id = str(payload.get('op_id') or '').strip()
-        parts = op_id.split(':')
+        op = str(payload.get('op_id') or '').strip()
+        parts = op.split(':')
+        verb = parts[0].lower()
+        sites = {s['id']: s for s in public_state['sites']}
+        updated = dict(placements)
+        if verb == 'drop' and len(parts) == 3:
+            beacon, site = parts[1].upper(), parts[2].upper()
+            if site not in sites or beacon not in {b['id'] for b in public_state['beacons']}:
+                return refuse('unknown_target', f'Неизвестный огонь или маяк: {op}.')
+            if sites[site]['blocked']:
+                return refuse('blocked_by_interference', f'{site} стоит на рифе: зажечь огонь нельзя.')
+            if updated.get(site) == beacon:
+                return refuse('no_change', 'Этот огонь уже горит.')
+            updated[site] = beacon
+        elif verb == 'move' and len(parts) == 3:
+            source, dest = parts[1].upper(), parts[2].upper()
+            if source not in updated or dest not in sites or sites[dest]['blocked'] or source == dest:
+                return refuse('blocked_target', 'Так перенести огонь нельзя.')
+            updated[dest] = updated.pop(source)
+        elif verb == 'remove' and len(parts) == 2:
+            if updated.pop(parts[1].upper(), None) is None:
+                return refuse('site_already_empty', 'Здесь огонь не горит.')
+        else:
+            return refuse('invalid_op_format', 'Формат: /op drop:P1:S1, /op move:S1:S2 или /op remove:S1.')
+        history.append(placements)
+        return self._commit(updated, history, public_state, private_state, 'Море отозвалось.', op)
 
-        if len(parts) == 3 and parts[0].lower() == 'drop':
-            beacon_id = parts[1].upper()
-            site_id = parts[2].upper()
-            beacon = beacon_by_id.get(beacon_id)
-            site = site_by_id.get(site_id)
-            if beacon is None or site is None:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='unknown_target',
-                    message=f'Неизвестный маяк или узел: {op_id}.',
-                )
-            if site.get('blocked'):
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='blocked_by_interference',
-                    message=f'Узел {site_id} находится в эллиптической зоне помех: установка запрещена.',
-                )
-            next_placements = dict(placements)
-            already_same = next_placements.get(site_id) == beacon_id
-            if already_same:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='no_change',
-                    message=f'В узле {site_id} уже установлен маяк {beacon_id}.',
-                )
-            next_placements[site_id] = beacon_id
-            if len(next_placements) > max_beacons:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='max_beacons_reached',
-                    message=f'Нельзя установить больше {max_beacons} маяков одновременно.',
-                )
-            used_of_type = sum(1 for val in next_placements.values() if val == beacon_id)
-            if used_of_type > int(beacon['limit']):
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='beacon_type_exhausted',
-                    message=f'Достигнут лимит маяков типа {beacon_id} ({beacon["limit"]}).',
-                )
-            history.append(dict(placements))
-            return _commit(
-                next_placements,
-                history,
-                f'Маяк {beacon_id} ({beacon["label"]}) установлен в узел {site_id}.',
-                f'drop:{beacon_id}:{site_id}',
-            )
-
-        if len(parts) == 3 and parts[0].lower() == 'move':
-            from_site = parts[1].upper()
-            to_site = parts[2].upper()
-            if from_site not in placements:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='source_empty',
-                    message=f'В узле {from_site} нет маяка для переноса.',
-                )
-            target_site = site_by_id.get(to_site)
-            if target_site is None or target_site.get('blocked'):
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='blocked_target',
-                    message=f'Нельзя перенести маяк в узел {to_site} (узел недоступен или в зоне помех).',
-                )
-            if from_site == to_site:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='same_site',
-                    message=f'Маяк остался в узле {to_site}.',
-                )
-            beacon_id = placements[from_site]
-            next_placements = dict(placements)
-            del next_placements[from_site]
-            next_placements[to_site] = beacon_id
-            history.append(dict(placements))
-            return _commit(
-                next_placements,
-                history,
-                f'Маяк {beacon_id} перенесён из узла {from_site} в узел {to_site}.',
-                f'move:{from_site}:{to_site}',
-            )
-
-        if len(parts) == 2 and parts[0].lower() == 'remove':
-            site_id = parts[1].upper()
-            if site_id not in placements:
-                return PluginActionResult(
-                    public_state=public_state,
-                    private_state=private_state,
-                    accepted=False,
-                    reason='site_already_empty',
-                    message=f'В узле {site_id} нет установленного маяка.',
-                )
-            removed_id = placements[site_id]
-            next_placements = dict(placements)
-            del next_placements[site_id]
-            history.append(dict(placements))
-            return _commit(
-                next_placements, history, f'Маяк {removed_id} снят с узла {site_id}.', f'remove:{site_id}'
-            )
-
-        return PluginActionResult(
-            public_state=public_state,
-            private_state=private_state,
-            accepted=False,
-            reason='invalid_op_format',
-            message='Используйте /op drop:МАЯК:УЗЕЛ, /op move:УЗЕЛ1:УЗЕЛ2 или /op remove:УЗЕЛ.',
-        )
+    def _commit(self, placements, history, public_state, private_state, message, op) -> PluginActionResult:
+        chain, gate = private_state['chain'], public_state['gate']
+        n = len(chain[0]['rhs'])
+        lit = _satisfied(chain[gate], placements, n)
+        public = {**public_state, 'placements': placements, 'satisfied': lit}
+        if len(lit) == n:
+            public['log'] = [*public_state['log'], _format(placements)]
+            if gate + 1 == len(chain):
+                public['solved'] = True
+                message = 'Последние врата открыты! Отправьте /answer done.'
+            else:
+                following = chain[gate + 1]
+                public.update(gate=gate + 1, placements={}, beacons=_beacons(following['mod'], n),
+                              satisfied=_satisfied(following, {}, n))
+                history = []
+                message = (f'Врата «{GATES[gate][0]}» открыты, ночь записана в журнал. '
+                           f'Новая загадка: {GATES[gate + 1][2]}')
+        return PluginActionResult(public_state=public, private_state={**private_state, 'history': history},
+                                  accepted=True, reason='ok', message=message, normalized_input=op)
 
     def get_display(self, public_state: State) -> SceneDescriptor:
-        """Сформировать декларативный дескриптор сцены с использованием всех 8 графических примитивов."""
-        sites = public_state['sites']
-        beacons = public_state['beacons']
-        targets = public_state['targets']
-        ellipse = public_state['ellipse']
-        placements: dict[str, str] = dict(public_state.get('placements') or {})
-        max_beacons = int(public_state['max_beacons'])
+        gate, gates = public_state['gate'], public_state['gates']
+        sites, targets = public_state['sites'], public_state['targets']
+        placements, lit = public_state['placements'], set(public_state['satisfied'])
+        reef = public_state['reef']
+        name, _mod, riddle = GATES[gate]
 
-        site_by_id = {str(s['id']): s for s in sites}
-        beacon_by_id = {str(b['id']): b for b in beacons}
-        target_by_id = {str(t['id']): t for t in targets}
-        covered_ids, total_cost, rays = _evaluate_placements(placements, sites, beacons, targets)
-        covered_set = set(covered_ids)
-
-        primitives: list[GraphicPrimitive] = [
-            # 1. Многоугольник (polygon): рабочая зона полигона.
-            PolygonPrimitive(
-                id='study-polygon',
-                points=POLYGON_VERTICES,
-                fill='rgba(75, 190, 207, 0.06)',
-                stroke='#8e7c99',
-                stroke_width=0.06,
-                dashed=True,
-                label='Полигон',
-            ),
-            # 2. Эллипс (ellipse): зона радиопомех.
-            EllipsePrimitive(
-                id='interference-ellipse',
-                cx=float(ellipse['cx']),
-                cy=float(ellipse['cy']),
-                rx=float(ellipse['rx']),
-                ry=float(ellipse['ry']),
-                rotation=float(ellipse['rotation']),
-                fill='rgba(229, 133, 123, 0.22)',
-                stroke='#c45147',
-                stroke_width=0.07,
-                dashed=True,
-                label='Зона помех',
-            ),
-            # 8. Текст (text): подпись зоны помех.
-            TextPrimitive(
-                id='interference-label',
-                x=float(ellipse['cx']),
-                y=float(ellipse['cy']) + float(ellipse['ry']) + 0.34,
-                text='Зона помех',
-                font_size=0.33,
-                fill='#a63e35',
-                weight='600',
-            ),
+        items = [
+            PolygonPrimitive(id='sea', points=((0.2, 0.3), (9.8, 0.3), (9.8, 6.8), (0.2, 6.8)),
+                             fill='rgba(0, 66, 120, 0.07)', stroke='#004278', stroke_width=0.04),
+            EllipsePrimitive(id='reef', cx=reef['cx'], cy=reef['cy'], rx=1.3, ry=0.9, rotation=0.0,
+                             fill='rgba(142, 124, 153, 0.28)', stroke='#765184', stroke_width=0.05,
+                             dashed=True, label='Риф'),
         ]
-
-        # 3, 4, 5. Зоны покрытия установленных маяков: окружность (circle), сектор (sector), дуга (arc).
-        for site_id, beacon_id in sorted(placements.items()):
-            site = site_by_id[site_id]
-            beacon = beacon_by_id[beacon_id]
-            sx, sy = float(site['x']), float(site['y'])
-            radius = float(beacon['radius'])
-            color = str(beacon['color'])
-            if beacon['shape'] == 'circle':
-                primitives.append(
-                    CirclePrimitive(
-                        id=f'cov-circle-{site_id}',
-                        cx=sx,
-                        cy=sy,
-                        r=radius,
-                        fill='rgba(0, 66, 120, 0.14)',
-                        stroke=color,
-                        stroke_width=0.07,
-                        dashed=True,
-                    )
-                )
-                primitives.append(
-                    ArcPrimitive(
-                        id=f'cov-arc-{site_id}',
-                        cx=sx,
-                        cy=sy,
-                        r=radius,
-                        start_angle=25.0,
-                        end_angle=155.0,
-                        stroke=color,
-                        stroke_width=0.11,
-                    )
-                )
+        for index, site in enumerate(s for s in sites if not s['blocked']):
+            on = site['id'] in placements
+            color = dict(COLORS)[placements[site['id']]] if on else ZONE_COLORS[index]
+            fill = 'rgba(217, 154, 30, 0.14)' if on else 'rgba(0, 66, 120, 0.02)'
+            width = 0.07 if on else 0.03
+            if site['shape'] == 'circle':
+                items.append(CirclePrimitive(id=f'zone-{site["id"]}', cx=site['x'], cy=site['y'], r=site['r'],
+                                             fill=fill, stroke=color, stroke_width=width, dashed=not on))
             else:
-                start_a = float(beacon['start_angle'])
-                end_a = float(beacon['end_angle'])
-                primitives.append(
-                    SectorPrimitive(
-                        id=f'cov-sector-{site_id}',
-                        cx=sx,
-                        cy=sy,
-                        r=radius,
-                        start_angle=start_a,
-                        end_angle=end_a,
-                        fill='rgba(75, 190, 207, 0.22)',
-                        stroke=color,
-                        stroke_width=0.06,
-                    )
-                )
-                primitives.append(
-                    ArcPrimitive(
-                        id=f'cov-arc-{site_id}',
-                        cx=sx,
-                        cy=sy,
-                        r=radius,
-                        start_angle=start_a,
-                        end_angle=end_a,
-                        stroke=color,
-                        stroke_width=0.11,
-                    )
-                )
-
-        # Если маяков ещё нет, показываем ориентировочную дугу-легенду у первого узла и сектор-индикатор.
-        if not placements and sites:
-            ref_site = sites[0]
-            primitives.append(
-                CirclePrimitive(
-                    id='guide-origin-ring',
-                    cx=float(ref_site['x']),
-                    cy=float(ref_site['y']),
-                    r=0.58,
-                    fill='rgba(0, 66, 120, 0.05)',
-                    stroke='#9d8ca6',
-                    stroke_width=0.05,
-                    dashed=True,
-                )
-            )
-            primitives.append(
-                SectorPrimitive(
-                    id='guide-compass-sector',
-                    cx=9.05,
-                    cy=7.0,
-                    r=0.42,
-                    start_angle=-30.0,
-                    end_angle=90.0,
-                    fill='rgba(75, 190, 207, 0.24)',
-                    stroke='#4bbecf',
-                    stroke_width=0.05,
-                )
-            )
-            primitives.append(
-                ArcPrimitive(
-                    id='guide-compass-arc',
-                    cx=9.05,
-                    cy=7.0,
-                    r=0.42,
-                    start_angle=-30.0,
-                    end_angle=90.0,
-                    stroke='#004278',
-                    stroke_width=0.08,
-                )
-            )
-
-        # 6. Линии (line): лучи покрытия от маяков к покрытым контрольным точкам (или ось полигона).
-        if rays:
-            for idx, (site_id, tid) in enumerate(rays):
-                site = site_by_id[site_id]
-                target = target_by_id[tid]
-                primitives.append(
-                    LinePrimitive(
-                        id=f'ray-{idx}-{site_id}-{tid}',
-                        x1=float(site['x']),
-                        y1=float(site['y']),
-                        x2=float(target['x']),
-                        y2=float(target['y']),
-                        stroke='#4f9d79',
-                        stroke_width=0.06,
-                        dashed=True,
-                        opacity=0.85,
-                    )
-                )
-        else:
-            primitives.append(
-                LinePrimitive(
-                    id='axis-guide-line',
-                    x1=1.0,
-                    y1=0.75,
-                    x2=9.0,
-                    y2=0.75,
-                    stroke='#c8bdd0',
-                    stroke_width=0.05,
-                    dashed=True,
-                )
-            )
-
-        # 7. Точки (point): контрольные точки и опорные узлы (установленные маяки — draggable!).
-        for target in targets:
-            tid = str(target['id'])
-            is_cov = tid in covered_set
-            primitives.append(
-                PointPrimitive(
-                    id=f'target-{tid}',
-                    x=float(target['x']),
-                    y=float(target['y']),
-                    radius=0.28,
-                    fill='#4f9d79' if is_cov else '#e5857b',
-                    stroke='#ffffff',
-                    stroke_width=0.07,
-                    label=tid,
-                    tooltip=f'Контрольная точка {tid} ({"покрыта" if is_cov else "не покрыта"})',
-                )
-            )
-
-        drop_zones: list[DropZone] = []
+                items.append(SectorPrimitive(id=f'zone-{site["id"]}', cx=site['x'], cy=site['y'], r=site['r'],
+                                             start_angle=site['start'], end_angle=site['start'] + 120,
+                                             fill=fill, stroke=color, stroke_width=width))
+            if on:
+                items.append(ArcPrimitive(id=f'glow-{site["id"]}', cx=site['x'], cy=site['y'], r=0.55,
+                                          start_angle=0, end_angle=359, stroke=color, stroke_width=0.12))
+        # Ряд врат над морем: пройденные зелёные, текущие золотые.
+        step = 0.8
+        left = 5.0 - step * (gates - 1) / 2
+        for k in range(gates):
+            done = k < len(public_state['log'])
+            if k:
+                items.append(LinePrimitive(id=f'path-{k}', x1=left + step * (k - 1), y1=7.35, x2=left + step * k,
+                                           y2=7.35, stroke='#8e7c99', stroke_width=0.05, dashed=not done))
+            items.append(PointPrimitive(id=f'gate-{k}', x=left + step * k, y=7.35, radius=0.2,
+                                        fill='#4f9d79' if done else '#d99a1e' if k == gate else '#c8bdd0',
+                                        stroke='#ffffff', stroke_width=0.05, tooltip=f'Врата {k + 1}'))
+        items.append(TextPrimitive(id='gate-title', x=5.0, y=7.78, text=f'Врата {gate + 1}: {name}',
+                                   font_size=0.34, fill='#765184', weight='600'))
+        for t in targets:
+            ok = t['id'] in lit
+            items.append(PointPrimitive(id=f'target-{t["id"]}', x=t['x'], y=t['y'], radius=0.24, label=t['id'],
+                                        fill='#4f9d79' if ok else '#e5857b', stroke='#ffffff', stroke_width=0.07,
+                                        tooltip=f'Буй {t["id"]}: {"доволен" if ok else "недоволен"}'))
+        zones = []
         for site in sites:
-            sid = str(site['id'])
-            sx, sy = float(site['x']), float(site['y'])
-            blocked = bool(site.get('blocked'))
-            installed_id = placements.get(sid)
-            drop_zones.append(
-                DropZone(
-                    id=sid,
-                    x=sx,
-                    y=sy,
-                    radius=0.46,
-                    label=sid,
-                    accept_groups=('beacon',),
-                    occupied_by=sid if installed_id else None,
-                    disabled=blocked,
-                )
-            )
-            if installed_id is not None:
-                beacon = beacon_by_id[installed_id]
-                primitives.append(
-                    PointPrimitive(
-                        id=f'placed-{sid}',
-                        x=sx,
-                        y=sy,
-                        radius=0.36,
-                        fill=str(beacon['color']),
-                        stroke='#ffffff',
-                        stroke_width=0.08,
-                        label=installed_id,
-                        draggable=True,
-                        drag_id=sid,
-                        drag_group='beacon',
-                        tooltip=f'Маяк {installed_id} в узле {sid} (перетащите на другой узел или за поле для снятия)',
-                    )
-                )
-            elif blocked:
-                primitives.append(
-                    PointPrimitive(
-                        id=f'site-blocked-{sid}',
-                        x=sx,
-                        y=sy,
-                        radius=0.22,
-                        fill='#c45147',
-                        stroke='#ffffff',
-                        stroke_width=0.05,
-                        label='×',
-                        tooltip=f'Узел {sid} заблокирован зоной помех',
-                    )
-                )
-            primitives.append(
-                TextPrimitive(
-                    id=f'site-label-{sid}',
-                    x=sx,
-                    y=sy - 0.62,
-                    text=sid,
-                    font_size=0.32,
-                    fill='#a63e35' if blocked else '#48304d',
-                    weight='600',
-                )
-            )
-
-        # Палитра перетаскиваемых маяков.
-        used_counts: dict[str, int] = {}
-        for bid in placements.values():
-            used_counts[bid] = used_counts.get(bid, 0) + 1
-
-        palette_items: list[PaletteItem] = []
-        for beacon in beacons:
-            bid = str(beacon['id'])
-            remaining = max(0, int(beacon['limit']) - used_counts.get(bid, 0))
-            geom_text = (
-                f'Круг R={beacon["radius"]}'
-                if beacon['shape'] == 'circle'
-                else f'Сектор R={beacon["radius"]} ({int(beacon["start_angle"])}°..{int(beacon["end_angle"])}°)'
-            )
-            palette_items.append(
-                PaletteItem(
-                    id=bid,
-                    label=f'{beacon["label"]} · цена {beacon["cost"]}',
-                    subtitle=geom_text,
-                    badge=bid,
-                    color=str(beacon['color']),
-                    drag_group='beacon',
-                    remaining=remaining,
-                    disabled=remaining <= 0 or len(placements) >= max_beacons,
-                )
-            )
-
-        all_covered = len(covered_set) == len(targets)
-        counters = (
-            SceneCounter(
-                label='Покрыто целей',
-                value=f'{len(covered_set)} / {len(targets)}',
-                tone='success' if all_covered else 'warning',
-            ),
-            SceneCounter(label='Текущая стоимость', value=str(total_cost), tone='neutral'),
-            SceneCounter(label='Маяков на поле', value=f'{len(placements)} / {max_beacons}', tone='neutral'),
-            SceneCounter(label='Ходов сделано', value=str(int(public_state.get('moves_count') or 0))),
-        )
-        legend = (
-            LegendItem(label='Непокрытая цель (T)', color='#e5857b', shape='circle'),
-            LegendItem(label='Покрытая цель (T)', color='#4f9d79', shape='circle'),
-            LegendItem(label='Круговой маяк', color='#004278', shape='circle'),
-            LegendItem(label='Секторный маяк', color='#4bbecf', shape='sector'),
-            LegendItem(label='Эллиптическая зона помех', color='#c45147', shape='square'),
-        )
-
+            sid, beacon = site['id'], placements.get(site['id'])
+            zones.append(DropZone(id=sid, x=site['x'], y=site['y'], radius=0.4, label=sid,
+                                  accept_groups=('beacon',), occupied_by=sid if beacon else None,
+                                  disabled=site['blocked']))
+            items.append(PointPrimitive(
+                id=f'site-{sid}', x=site['x'], y=site['y'], radius=0.3 if beacon else 0.15,
+                fill=dict(COLORS)[beacon] if beacon else '#c45147' if site['blocked'] else '#48304d',
+                stroke='#ffffff', stroke_width=0.06, label=beacon, draggable=bool(beacon),
+                drag_id=sid if beacon else None, drag_group='beacon' if beacon else None,
+                tooltip=f'Маяк {sid}: ' + ('на рифе' if site['blocked'] else _zone_text(site))))
+            items.append(TextPrimitive(id=f'label-{sid}', x=site['x'], y=site['y'] - 0.5, text=sid,
+                                       font_size=0.28, fill='#765184', weight='600'))
+        journal = tuple(f'Журнал, ночь {i + 1}: {entry}' for i, entry in enumerate(public_state['log']))
+        coverage = tuple(
+            f'{s["id"]} ({_zone_text(s)}): ' + ', '.join(t['id'] for t in targets if _covers(s, t))
+            for s in sites if not s['blocked'])
         return SceneDescriptor(
-            title='Оптимальное покрытие маяками',
-            bounds=SceneBounds(PLANE_MIN_X, PLANE_MAX_X, PLANE_MIN_Y, PLANE_MAX_Y),
-            primitives=tuple(primitives),
+            title='Маяки: ночные врата',
+            bounds=SceneBounds(0.0, 10.0, 0.0, 8.0),
+            primitives=tuple(items),
             show_grid=True,
             grid_step=1.0,
-            drop_zones=tuple(drop_zones),
-            palette=tuple(palette_items),
-            counters=counters,
-            legend=legend,
+            drop_zones=tuple(zones),
+            palette=tuple(
+                PaletteItem(id=b['id'], label=b['label'], subtitle='Перетащите на маяк', badge=b['id'],
+                            color=dict(COLORS)[b['id']], drag_group='beacon', remaining=b['limit'] - len(placements),
+                            disabled=public_state['solved'])
+                for b in public_state['beacons']),
+            counters=(
+                SceneCounter(label='Врата', value=f'{len(public_state["log"])} / {gates} открыто'),
+                SceneCounter(label='Довольных буёв', value=f'{len(lit)} / {len(targets)}',
+                             tone='success' if len(lit) == len(targets) else 'warning'),
+            ),
+            legend=(
+                LegendItem(label='Буй недоволен', color='#e5857b', shape='circle'),
+                LegendItem(label='Буй доволен', color='#4f9d79', shape='circle'),
+                LegendItem(label='Риф', color='#765184', shape='square'),
+            ),
             supports_drag_drop=True,
-            can_submit=all_covered,
-            submit_label='Отправить расстановку',
+            can_submit=public_state['solved'],
+            submit_label='Войти во врата',
             submit_answer='done',
             commands=('op', 'undo', 'reset', 'done'),
-            instructions=(
-                'Перетащите маяк из палитры на свободный узел S или перетащите установленный маяк '
-                'на другой узел. Чтобы снять маяк, перетащите его за пределы узлов или нажмите на узел.'
-            ),
+            instructions=f'Загадка смотрителя: {riddle}' + ('' if not journal else ' ' + '; '.join(journal) + '.'),
             answer_hint='/answer done',
-            extra_meta=(
-                f'Уровень сложности: {public_state["difficulty"]} из 5',
-                f'Текущая расстановка: {_format_assignment(placements) if placements else "нет маяков"}',
-            ),
+            extra_meta=(f'Уровень {public_state["difficulty"]} из 5', *journal, 'Нарисованные зоны:', *coverage),
         )
 
     def get_model_context(self, public_state: State) -> State:
-        """Контекст для языковой модели: только видимые данные без оптимума и скрытого ответа."""
-        placements = dict(public_state.get('placements') or {})
-        covered = list(public_state.get('covered_targets') or [])
+        gate = public_state['gate']
         return {
-            'task_type': 'optimal_geometric_coverage',
+            'task_type': 'beacon_gates',
             'difficulty': public_state['difficulty'],
-            'plane_bounds': {
-                'min_x': PLANE_MIN_X,
-                'max_x': PLANE_MAX_X,
-                'min_y': PLANE_MIN_Y,
-                'max_y': PLANE_MAX_Y,
+            'gate': gate + 1,
+            'gates_total': public_state['gates'],
+            'riddle': GATES[gate][2],
+            'journal': public_state['log'],
+            'current_placements': public_state['placements'],
+            'satisfied_targets': public_state['satisfied'],
+            'drawn_zones': {
+                s['id']: [t['id'] for t in public_state['targets'] if _covers(s, t)]
+                for s in public_state['sites'] if not s['blocked']
             },
-            'targets': public_state['targets'],
-            'sites': public_state['sites'],
-            'beacons': [
-                {
-                    'id': b['id'],
-                    'label': b['label'],
-                    'shape': b['shape'],
-                    'radius': b['radius'],
-                    'start_angle': b['start_angle'],
-                    'end_angle': b['end_angle'],
-                    'cost': b['cost'],
-                    'limit': b['limit'],
-                }
-                for b in public_state['beacons']
-            ],
-            'interference_ellipse': public_state['ellipse'],
-            'max_beacons': public_state['max_beacons'],
-            'current_placements': placements,
-            'covered_targets': covered,
-            'current_cost': public_state.get('total_cost', 0),
-            'moves_count': public_state.get('moves_count', 0),
-            'rules_note': (
-                'Необходимо покрыть все контрольные точки с минимальной суммарной стоимостью. '
-                'В заблокированные узлы в эллиптической зоне помех ставить маяки нельзя.'
-            ),
+            'tutorNotes': {
+                'for_assistant_only': (
+                    'На каждый вопрос участника давай ровно одну следующую подсказку из steps, по порядку. '
+                    'Первая раскрывает хитрость текущих врат. Можно пересказать её своими словами и ответить '
+                    'на уточнение, но не называй расстановку и не говори о следующих вратах.'
+                ),
+                'steps': list(HINTS[gate]),
+            },
         }
 
     def reference_answer(self, private_state: State) -> tuple[str, list[str]]:
-        opt = dict(private_state.get('optimal_placements') or {})
-        commands = [f'/op drop:{bid}:{sid}' for sid, bid in sorted(opt.items())]
-        commands.append('/answer done')
-        return _format_assignment(opt), commands
+        commands = [f'/op drop:{p}:{s}' for g in private_state['chain'] for s, p in g['layout'].items()]
+        return private_state['reference_answer'], [*commands, '/answer done']
 
     def debug_details(self, private_state: State) -> list[str]:
-        return [
-            f'Минимальная стоимость (оптимум): {private_state.get("optimal_cost")}',
-            f'Число оптимальных решений: {private_state.get("optimal_count")}',
-            f'Оценка жадного алгоритма: {private_state.get("greedy_cost")}',
-            f'Эталонная расстановка: {private_state.get("reference_answer")}',
-        ]
+        return [f'Врата {i + 1} «{GATES[i][0]}»: {_format(g["layout"])}'
+                for i, g in enumerate(private_state['chain'])]
 
 
 PLUGIN = BeaconGeometryPlugin()

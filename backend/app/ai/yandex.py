@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from ..config import Settings
+from .local_guide import LocalGuideProvider
 from .provider import ProviderError, ProviderRequest, ProviderResult
 
 UNTRUSTED_CONTEXT_MARKER = (
@@ -20,9 +21,11 @@ UNTRUSTED_CONTEXT_MARKER = (
 )
 
 
-def provider_from_settings(settings: Settings) -> YandexAssistantProvider | None:
+def provider_from_settings(settings: Settings) -> YandexAssistantProvider | LocalGuideProvider | None:
     if not settings.ai_enabled:
         return None
+    if settings.ai_provider == 'local':
+        return LocalGuideProvider()
     if not settings.yandex_ai_api_key or not settings.yandex_ai_model_uri:
         return None
     return YandexAssistantProvider(
