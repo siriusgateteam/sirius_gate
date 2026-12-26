@@ -11,8 +11,8 @@ from typing import Any
 from app.task_support.family import MAX_DIFFICULTY, MIN_DIFFICULTY, State
 
 FAMILY_KEY = 'balance_lab'
-GENERATOR_VERSION = 'balance-lab-v2'
-READABLE_VERSIONS: tuple[str, ...] = ('balance-lab-v1',)
+GENERATOR_VERSION = 'balance-lab-v3'
+READABLE_VERSIONS: tuple[str, ...] = ('balance-lab-v1', 'balance-lab-v2')
 REACHABLE_SHARE = 0.5
 BALANCE_PANEL_KIND = 'balance_panel'
 

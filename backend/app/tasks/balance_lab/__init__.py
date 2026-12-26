@@ -30,8 +30,6 @@ from .common import (
 )
 from . import coupled
 from .evaluation import evaluate_balance_answer, telemetry_aggregates
-from .mobile import generate_mobile_balance_task
-from .smoothie import generate_smoothie_mix_task
 from .transitions import transition_balance_action
 from .validation import (
     shortest_witness,
@@ -66,6 +64,15 @@ __all__ = [
     'validate_unreachable_certificate',
 ]
 
+def generate_smoothie_mix_task(*, seed: int, difficulty: int) -> tuple[State, State]:
+    return coupled.generate(SMOOTHIE_MIX, seed, difficulty)
+
+
+def generate_mobile_balance_task(*, seed: int, difficulty: int) -> tuple[State, State]:
+    return coupled.generate(MOBILE_BALANCE, seed, difficulty)
+
+
+
 GENERATORS: dict[str, Callable[..., tuple[dict[str, Any], dict[str, Any]]]] = {
     SMOOTHIE_MIX: generate_smoothie_mix_task,
     MOBILE_BALANCE: generate_mobile_balance_task,
@@ -80,7 +87,7 @@ def generate_balance_lab_task(
         generator = GENERATORS[selected]
     except KeyError as error:
         raise ValueError(f'Unsupported balance sub-kind: {selected!r}') from error
-    return coupled.generate(selected, seed, difficulty)
+    return generator(seed=seed, difficulty=difficulty)
 
 
 AI_VISIBLE_KEYS = (
@@ -150,12 +157,16 @@ def _debug_details(private_state: State) -> list[str]:
 def _ai_context(public_state: State) -> State:
     context = {key: public_state.get(key) for key in AI_VISIBLE_KEYS if key in public_state}
     if public_state.get('sub_kind') == SMOOTHIE_MIX:
-        context = {key: public_state[key] for key in ('fruits', 'current_mix', 'target', 'ops', 'steps_taken')}
-        context['assistant_note'] = (
-            'Если ученик подгоняет проценты кликами, объясни влияние общего объёма. '
-            'Предложи обозначить абсолютные порции и выписать изменения каждой кнопки, '
-            'затем поискать сохраняющуюся разность или полезный обходной шаг.'
-        )
+        context = {key: public_state[key] for key in ('fruits', 'current_mix', 'target', 'ops', 'steps_taken', 'difficulty', 'tier')
+                   if key in public_state}
+        notes = {
+            1: 'Сравнивай сочетания фруктов. Отдельные диапазоны процентов могут пересекаться, даже если рецепт за общей границей.',
+            2: 'Перейди к абсолютным порциям и ищи сохраняющуюся комбинацию всех трёх фруктов.',
+            3: 'Проценты допускают кратные объёмы. Проверь, что препятствие для минимального стакана действует и для других объёмов.',
+            4: 'Проследи, как циклическая перестановка меняет остаток и сохраняет делимость.',
+            5: 'Удвоение сохраняет видимые проценты, но даёт запас порций для следующей реакции.',
+        }
+        context['assistant_note'] = notes.get(public_state.get('tier'), notes[2])
     elif public_state.get('sub_kind') == MOBILE_BALANCE:
         context.pop('torques', None)
         context['assistant_note'] = (

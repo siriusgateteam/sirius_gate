@@ -80,8 +80,8 @@ def _generate_smoothie(seed: int, difficulty: int, _context: State) -> tuple[Sta
 
 WEIGHTS = TaskFamily(
     key='weights_lab',
-    version='weights-lab-v2',
-    readable_versions=('weights-lab-v1',),
+    version='weights-lab-v3',
+    readable_versions=('weights-lab-v1', 'weights-lab-v2'),
     card=FamilyCard(
         title='Весы и равновесие',
         description='Выведите правило печати на весах или уравновесьте подвесной мобиль.',

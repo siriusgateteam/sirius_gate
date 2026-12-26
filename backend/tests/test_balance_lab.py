@@ -214,6 +214,8 @@ def test_coupled_mobile_requires_a_detour_and_impossibility_is_joint(difficulty)
         values = {node: coupled.torque(node, private) for node in graph}
         if reachable:
             assert {'op3', 'op4'} <= set(private['witness'])
+            if difficulty >= 4:
+                assert not coupled.avoids_edge(start, private, private['min_len'], 1 if difficulty == 4 else None)
 
             def error(node):
                 return sum(map(abs, values[node]))
@@ -238,3 +240,59 @@ def test_coupled_smoothie_hides_units_and_checks_exact_goal():
     assert result.accepted
     assert 'units' not in nested_keys(result.public_state)
     assert result.public_state['current_mix'] != public['current_mix']
+
+
+@pytest.mark.parametrize('tier', (1, 2, 3, 4, 5))
+def test_smoothie_tiers_have_distinct_rules_and_verified_obstacles(tier):
+    from app.tasks.balance_lab import coupled, smoothie_tiers
+
+    types = [
+        ['pour', 'pour', 'pour'], ['pour', 'pour', 'react'],
+        ['pour', 'pour', 'react', 'react'], ['pour', 'pour', 'react', 'cyclic_shift'],
+        ['pour', 'react', 'cyclic_shift', 'double'],
+    ][tier - 1]
+    for reachable in (False, True):
+        seed = _first_seed(SMOOTHIE_MIX, reachable=reachable)
+        public, private = generate_balance_lab_task(seed=seed, difficulty=tier, sub_kind=SMOOTHIE_MIX)
+        assert [op['spec']['type'] for op in public['ops']] == types
+        assert public['tier'] == tier and 'units' not in nested_keys(public)
+        mix = public['target']['mix']
+        assert all(type(value) is int for value in mix) and sum(mix) == 100
+        start = tuple(private['start']['units'])
+        paths = coupled.graph(SMOOTHIE_MIX, start, public)
+        if not reachable:
+            certificate = private['certificate']
+            assert validate_unreachable_certificate(public_state=public, private_state=private)
+            assert all(smoothie_tiers.distance(node, mix) for node in paths)
+            if tier == 1:
+                inputs = [start, *(op['spec']['delta'] for op in public['ops'])]
+                for i, percent in enumerate(mix):
+                    assert any(100 * node[i] < percent * sum(node) for node in inputs)
+                    assert any(100 * node[i] > percent * sum(node) for node in inputs)
+            if tier > 1:
+                modulus = certificate['modulus']
+                weights = certificate['weights']
+                assert all(weight % modulus for weight in weights)
+                assert len({weight % modulus for weight in weights}) > 1
+                assert any(smoothie_tiers.distance(node, mix) <= 18 * sum(node) for node in paths)
+            continue
+        minimum = private['min_len']
+        lower, upper = coupled.RANGES[SMOOTHIE_MIX][tier - 1]
+        assert lower <= minimum <= upper
+        if tier >= 3:
+            assert smoothie_tiers.greedy_fails(start, public, mix)
+        if tier == 3:
+            assert smoothie_tiers.primitive(mix) not in paths
+        required = {2: 'react', 4: 'cyclic_shift', 5: 'double'}.get(tier)
+        if required:
+            blocked = tuple(op['id'] for op in public['ops'] if op['spec']['type'] == required)
+            reduced = coupled.graph(SMOOTHIE_MIX, start, public, blocked=blocked)
+            assert all(len(path) > minimum or smoothie_tiers.distance(node, mix) for node, path in reduced.items())
+        if tier == 5:
+            result = transition_balance_action(
+                action_type='apply_op', public_state=public, private_state=private,
+                client_action_id='double', op_id='op4',
+            )
+            assert result.accepted
+            assert result.public_state['current_mix'] == public['current_mix']
+            assert result.private_state['current']['units'] == [2 * value for value in start]

@@ -59,9 +59,15 @@ def validate_unreachable_certificate(*, public_state: State, private_state: Stat
         sub_kind = private_state['sub_kind']
         start = coupled.key(sub_kind, private_state['start'])
         if sub_kind == SMOOTHIE_MIX:
+            if 'tier' in private_state:
+                from .smoothie_tiers import check_certificate
+
+                return check_certificate(certificate, start, private_state['target'], public_state)
             a, b, _ = private_state['target']['ratio']
             return (kind == 'portion_difference' and start[0] != start[1] and a == b
                     and all(op['spec']['delta'][0] == op['spec']['delta'][1] for op in public_state['ops']))
+        if kind == 'mobile_divisibility':
+            return coupled.division_obstacle(private_state)
         return kind == 'hook_parity' and coupled.parity_obstacle(start, private_state)
     check = CERTIFICATE_CHECKS.get(kind) if isinstance(kind, str) else None
     if check is None:
