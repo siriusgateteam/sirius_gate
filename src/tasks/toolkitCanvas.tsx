@@ -847,6 +847,7 @@ function ToolkitCanvasScene({
     }
   }
 
+  const directCommands = !scene.supportsDragDrop && scene.dropZones.length === 0 && scene.commands.includes("op");
   const usesMirrorButtons = state.pluginMeta?.name === "mirror_lab";
   const hasCardActions =
     scene.commands.includes("probe") ||
@@ -905,14 +906,14 @@ function ToolkitCanvasScene({
         </div>
       )}
 
-      <div className={isGame ? "toolkit-workspace toolkit-workspace--game" : hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
-        {scene.palette.length > 0 && (scene.supportsDragDrop || !hasCardActions) && (
-          <aside className="toolkit-palette" aria-label="Палитра объектов">
+      <div className={isGame ? "toolkit-workspace toolkit-workspace--game" : directCommands ? "toolkit-workspace toolkit-workspace--commands" : hasCardActions ? "toolkit-workspace toolkit-workspace--probes" : "toolkit-workspace"}>
+        {scene.palette.length > 0 && (directCommands || scene.supportsDragDrop || !hasCardActions) && (
+          <aside className={directCommands ? "toolkit-palette toolkit-palette--commands" : "toolkit-palette"} aria-label={directCommands ? "Команды" : "Палитра объектов"}>
             <div className="toolkit-palette__title">
-              Перетащите на узел поля
+              {directCommands ? "Команды" : "Перетащите на узел поля"}
             </div>
             {scene.palette.map((item) => {
-              const selected = activePaletteItem?.id === item.id;
+              const selected = !directCommands && activePaletteItem?.id === item.id;
               return (
                 <button
                   type="button"
@@ -927,18 +928,19 @@ function ToolkitCanvasScene({
                   draggable={canAct && scene.supportsDragDrop && !item.disabled}
                   disabled={!canAct || item.disabled}
                   onDragStart={(event) => handlePaletteDragStart(event, item)}
-                  onClick={() => setSelectedPaletteId(item.id)}
-                  aria-pressed={selected}
+                  onClick={() => directCommands ? onCommand(`/op ${item.id}`) : setSelectedPaletteId(item.id)}
+                  aria-label={directCommands ? [item.label, item.subtitle].filter(Boolean).join(" — ") : undefined}
+                  aria-pressed={directCommands ? undefined : selected}
                 >
-                  <span
+                  {!directCommands && <span
                     className="toolkit-palette__swatch"
                     style={{ backgroundColor: item.color }}
                     aria-hidden="true"
                   >
                     {item.badge}
-                  </span>
+                  </span>}
                   <span className="toolkit-palette__body">
-                    <span className="toolkit-palette__name">{item.label}</span>
+                    <span className={directCommands ? "toolkit-command-square" : "toolkit-palette__name"}>{item.label}</span>
                     {item.subtitle && (
                       <span className="toolkit-palette__sub">
                         {item.subtitle}
@@ -953,10 +955,10 @@ function ToolkitCanvasScene({
                 </button>
               );
             })}
-            <p className="toolkit-palette__hint">
+            {!directCommands && <p className="toolkit-palette__hint">
               {scene.instructions ||
                 "Перетащите объект из палитры на узел поля или нажмите узел для установки/снятия."}
-            </p>
+            </p>}
           </aside>
         )}
 
@@ -1349,7 +1351,6 @@ function ToolkitCanvasScene({
               </g>
             )}
           </svg>
-
           {scene.legend.length > 0 && (
             <div className="toolkit-legend" aria-label="Условные обозначения">
               {scene.legend.map((item) => (
@@ -1443,7 +1444,9 @@ export const toolkitCanvas: TaskKind<ToolkitCanvasPublicState> = {
   ),
   commands: ({ state }) => state.scene.commands,
   statement: ({ state }) => ({
-    heading: state.pluginMeta?.name === "game_theory" ? state.scene.title : state.pluginMeta?.title || state.scene.title,
+    heading: state.pluginMeta?.name === "game_theory" || state.pluginMeta?.name === "modular_clocks"
+      ? state.scene.title
+      : state.pluginMeta?.title || state.scene.title,
   }),
   answerGuide: ({ state }) =>
     state.scene.commands.includes("probe") ? (

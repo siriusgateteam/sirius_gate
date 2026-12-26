@@ -88,6 +88,9 @@ export function verdict(evaluation: UnknownRecord) {
 }
 
 function defaultVariant(family: TaskFamily) {
+  if (family.key === "modular_clocks" && family.variants.some((item) => item.key === "linked")) {
+    return "linked";
+  }
   return family.scriptedOnly ? (family.variants[0]?.key ?? "") : "";
 }
 

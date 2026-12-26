@@ -544,3 +544,75 @@
   cursor: pointer;
   margin-bottom: 6px;
 }
+
+
+.toolkit-workspace--commands {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.toolkit-palette--commands {
+  align-self: start;
+  padding: 8px;
+}
+
+@media (max-width: 720px) {
+  .toolkit-workspace--commands {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolkit-palette--commands {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+}
+
+.toolkit-palette--commands .toolkit-palette__item {
+  display: grid;
+  place-items: center;
+  padding: 3px 4px 8px;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+
+.toolkit-palette--commands .toolkit-palette__body {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.toolkit-command-square {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  padding: 4px;
+  border: 1px solid #b8cbc7;
+  border-radius: 10px;
+  background: #fff;
+  color: #07584d;
+  font-size: 1.05rem;
+  font-weight: 750;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.toolkit-palette--commands .toolkit-palette__item:hover:not(:disabled),
+.toolkit-palette--commands .toolkit-palette__item:focus-visible {
+  background: transparent;
+}
+
+.toolkit-palette--commands .toolkit-palette__item:hover:not(:disabled) .toolkit-command-square,
+.toolkit-palette--commands .toolkit-palette__item:focus-visible .toolkit-command-square {
+  border-color: #087768;
+  box-shadow: 0 0 0 2px #c5e3db;
+}
+
+.toolkit-palette--commands .toolkit-palette__sub {
+  margin: 0;
+  color: #405e58;
+}
