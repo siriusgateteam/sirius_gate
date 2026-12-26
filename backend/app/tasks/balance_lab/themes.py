@@ -4,10 +4,8 @@ from dataclasses import replace
 
 from app.task_support.family import FamilyCard, State, TaskFamily, Transition, Variant
 
-from . import FAMILY as LEGACY
-from .common import MOBILE_BALANCE
-from .mobile import generate_mobile_balance_task
-from .smoothie import generate_smoothie_mix_task
+from . import FAMILY as LEGACY, coupled
+from .common import MOBILE_BALANCE, SMOOTHIE_MIX
 
 SEAL = 'balance_seal'
 
@@ -25,7 +23,7 @@ def _generate_weights(seed: int, difficulty: int, context: State) -> tuple[State
     options = context.get('sub_kinds') or available
     variant = options[seed % len(options)]
     if variant == MOBILE_BALANCE:
-        return generate_mobile_balance_task(seed=seed, difficulty=difficulty)
+        return coupled.generate(MOBILE_BALANCE, seed, difficulty)
     if variant != SEAL or SEAL not in FAMILIES:
         raise ValueError(f'Unsupported weights variant: {variant!r}')
     seal = _seal_family()
@@ -77,12 +75,13 @@ def _context(public: State) -> State:
 
 
 def _generate_smoothie(seed: int, difficulty: int, _context: State) -> tuple[State, State]:
-    return generate_smoothie_mix_task(seed=seed, difficulty=difficulty)
+    return coupled.generate(SMOOTHIE_MIX, seed, difficulty)
 
 
 WEIGHTS = TaskFamily(
     key='weights_lab',
-    version='weights-lab-v1',
+    version='weights-lab-v2',
+    readable_versions=('weights-lab-v1',),
     card=FamilyCard(
         title='Весы и равновесие',
         description='Выведите правило печати на весах или уравновесьте подвесной мобиль.',

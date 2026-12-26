@@ -49,6 +49,7 @@ export type SmoothiePublicState = {
   prompt: string;
   responseHint: string;
   ops: MachineOperation[];
+  unavailableOps: string[];
   fruits: string[];
   pitchers: SmoothiePitcher[];
   portions: number[];
@@ -64,6 +65,7 @@ export type MobilePublicState = {
   prompt: string;
   responseHint: string;
   ops: MachineOperation[];
+  unavailableOps: string[];
   beams: MobileBeam[];
   fixedWeights: MobileFixedWeight[];
   movableWeights: MobileMovableWeight[];
@@ -108,10 +110,10 @@ function parseSmoothieState(
     Array.isArray(fruitsRaw) && fruitsRaw.every((f) => typeof f === "string")
       ? (fruitsRaw as string[])
       : null;
-  const portions = current ? readIntArray(current.portions) : null;
-  const targetMix = target ? readIntArray(target.mix) : null;
+  const portions = state.model === "coupled" ? [] : current ? readIntArray(current.portions) : null;
+  const targetMix = target ? readNumArray(target.mix) : null;
 
-  const pitchers = Array.isArray(pitchersRaw)
+  const pitchers = state.model === "coupled" ? [] : Array.isArray(pitchersRaw)
     ? pitchersRaw.flatMap((item): SmoothiePitcher[] => {
         if (!isRecord(item)) return [];
         const id = readString(item, "id");
@@ -131,7 +133,6 @@ function parseSmoothieState(
   if (
     !fruits ||
     !pitchers ||
-    pitchers.length === 0 ||
     !portions ||
     portions.length !== pitchers.length ||
     !targetMix ||
@@ -145,6 +146,9 @@ function parseSmoothieState(
     subKind: "smoothie_mix",
     ...base,
     ops,
+    unavailableOps: Array.isArray(state.unavailable_ops)
+      ? state.unavailable_ops.filter((value): value is string => typeof value === "string")
+      : [],
     fruits,
     pitchers,
     portions,
@@ -223,6 +227,9 @@ function parseMobileState(
     subKind: "mobile_balance",
     ...base,
     ops,
+    unavailableOps: Array.isArray(state.unavailable_ops)
+      ? state.unavailable_ops.filter((value): value is string => typeof value === "string")
+      : [],
     beams,
     fixedWeights,
     movableWeights,
@@ -284,14 +291,12 @@ function MixBar({ fruits, mix }: { fruits: string[]; mix: number[] | null }) {
 }
 
 function SmoothieScene({ state }: { state: SmoothiePublicState }) {
-  const totalPortions = state.portions.reduce((acc, value) => acc + value, 0);
   return (
     <>
       <div className="balance-smoothie__grid">
         <section className="balance-card balance-card--current">
           <div className="balance-card__title">
             <span>Сейчас в стакане</span>
-            <span className="balance-card__badge">Порций: {totalPortions}</span>
           </div>
           <MixBar fruits={state.fruits} mix={state.currentMix} />
         </section>
@@ -304,7 +309,7 @@ function SmoothieScene({ state }: { state: SmoothiePublicState }) {
         </section>
       </div>
 
-      <div className="balance-pitchers" aria-label="Кувшины">
+      {state.pitchers.length > 0 && <div className="balance-pitchers" aria-label="Кувшины">
         {state.pitchers.map((pitcher, index) => (
           <div className="balance-pitcher" key={pitcher.id}>
             <div className="balance-pitcher__head">
@@ -316,7 +321,7 @@ function SmoothieScene({ state }: { state: SmoothiePublicState }) {
             <MixBar fruits={state.fruits} mix={pitcher.mix} />
           </div>
         ))}
-      </div>
+      </div>}
     </>
   );
 }
@@ -525,8 +530,8 @@ function MobileSvgScene({ state }: { state: MobilePublicState }) {
             const torque = state.torques[index];
             const balanced = torque === 0;
             const text = balanced
-              ? `${beam.label}: равновесие (0)`
-              : `${beam.label}: перевес ${torque < 0 ? "влево" : "вправо"} (${torque > 0 ? `+${torque}` : torque})`;
+              ? `${beam.label}: равновесие`
+              : `${beam.label}: перевес ${torque < 0 ? "влево" : "вправо"}`;
             return (
               <span
                 key={beam.id}
@@ -615,7 +620,7 @@ function BalancePanel({
           <li key={operation.id}>
             <button
               type="button"
-              disabled={!canAct}
+              disabled={!canAct || state.unavailableOps.includes(operation.id)}
               onClick={() => onOp(operation.id)}
             >
               <code>{operation.id}</code>

@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from app.task_support.family import State, Transition
 
+from . import coupled
 from .common import MOBILE_BALANCE, SMOOTHIE_MIX, state_key
 from .mobile import compute_torques
 from .operations import apply_operation, find_operation, is_goal_reached
@@ -101,7 +102,17 @@ def _refresh_dynamic_states(public_state: State, private_state: State) -> None:
         target=private_state['target'],
         container=private_state,
     )
-    if sub_kind == SMOOTHIE_MIX:
+    if private_state.get('model') == coupled.MODEL:
+        node = coupled.key(sub_kind, private_state['current'])
+        public_state['unavailable_ops'] = coupled.unavailable(sub_kind, node, private_state)
+        if sub_kind == SMOOTHIE_MIX:
+            public_state['current'] = {}
+            public_state['current_mix'] = coupled.percentages(node)
+        else:
+            fixed, movable = coupled.effective_weights(private_state['current'], private_state)
+            public_state.update(fixed_weights=fixed, movable_weights=movable,
+                                torques=list(coupled.torque(node, private_state)))
+    elif sub_kind == SMOOTHIE_MIX:
         public_state['current_mix'] = current_mix_percentages(private_state['current'], public_state)
     elif sub_kind == MOBILE_BALANCE:
         public_state['torques'] = compute_torques(private_state['current'], public_state)
