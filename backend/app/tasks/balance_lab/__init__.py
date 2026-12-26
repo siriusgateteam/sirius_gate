@@ -28,6 +28,7 @@ from .common import (
     SUB_KINDS,
     Operation,
 )
+from . import coupled
 from .evaluation import evaluate_balance_answer, telemetry_aggregates
 from .mobile import generate_mobile_balance_task
 from .smoothie import generate_smoothie_mix_task
@@ -79,7 +80,7 @@ def generate_balance_lab_task(
         generator = GENERATORS[selected]
     except KeyError as error:
         raise ValueError(f'Unsupported balance sub-kind: {selected!r}') from error
-    return generator(seed=seed, difficulty=difficulty)
+    return coupled.generate(selected, seed, difficulty)
 
 
 AI_VISIBLE_KEYS = (
@@ -149,18 +150,22 @@ def _debug_details(private_state: State) -> list[str]:
 def _ai_context(public_state: State) -> State:
     context = {key: public_state.get(key) for key in AI_VISIBLE_KEYS if key in public_state}
     if public_state.get('sub_kind') == SMOOTHIE_MIX:
+        context = {key: public_state[key] for key in ('fruits', 'current_mix', 'target', 'ops', 'steps_taken')}
         context['assistant_note'] = (
-            'Каждая операция добавляет 1 порцию из выбранного кувшина. '
-            'current_mix — текущие проценты в стакане, target.mix — нужный рецепт. '
-            'Объясняй простым языком без сложных терминов, давай короткие наводки по 1–2 предложения.'
+            'Если ученик подгоняет проценты кликами, объясни влияние общего объёма. '
+            'Предложи обозначить абсолютные порции и выписать изменения каждой кнопки, '
+            'затем поискать сохраняющуюся разность или полезный обходной шаг.'
         )
     elif public_state.get('sub_kind') == MOBILE_BALANCE:
+        context.pop('torques', None)
         context['assistant_note'] = (
-            'Перекладина горизонтальна, когда её момент силы (torques) равен 0. '
-            'Момент груза = масса * деление. Если есть нижняя перекладина, '
-            'её суммарная масса тянет верхнюю в точке hook_pos. '
-            'Объясняй просто, наводя на делимость или равновесие без готового ответа.'
+            'Если ученик выравнивает балки по очереди, предложи записать два уравнения. '
+            'Учти общий вес нижней ветки, делимость, обмен масс, переворот и чётность '
+            'разности делений при совместном сдвиге.'
         )
+    context['assistant_note'] = context.get('assistant_note', '') + (
+        ' Давай одну наводку за раз. Не называй вердикт и не выдавай готовую последовательность команд.'
+    )
     return context
 
 

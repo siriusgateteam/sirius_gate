@@ -62,7 +62,7 @@ def test_generators_are_deterministic_private_and_solver_checked(sub_kind: str):
             assert validate_balance_instance(public_state=public, private_state=private)
 
             if private['reachable']:
-                witness = shortest_witness(public_state=public)
+                witness = shortest_witness(public_state=public, private_state=private)
                 assert witness is not None
                 assert len(witness) == private['min_len']
                 final_state = simulate_witness(public_state=public, private_state=private)
@@ -75,7 +75,7 @@ def test_generators_are_deterministic_private_and_solver_checked(sub_kind: str):
                 )
                 assert private['certificate'] is None
             else:
-                assert shortest_witness(public_state=public) is None
+                assert shortest_witness(public_state=public, private_state=private) is None
                 assert validate_unreachable_certificate(public_state=public, private_state=private)
 
 
@@ -201,3 +201,40 @@ def test_witness_then_done_and_impossible_verdicts(sub_kind: str):
     assert ok_imp['accepted'] is True
     assert ok_imp['correct'] is True
     assert ok_imp['should_finalize'] is True
+
+@pytest.mark.parametrize('difficulty', (3, 4, 5))
+def test_coupled_mobile_requires_a_detour_and_impossibility_is_joint(difficulty):
+    from app.tasks.balance_lab import coupled
+
+    for reachable in (False, True):
+        seed = next(seed for seed in range(100) if coupled.is_reachable_seed(seed, MOBILE_BALANCE) == reachable)
+        public, private = generate_balance_lab_task(seed=seed, difficulty=difficulty, sub_kind=MOBILE_BALANCE)
+        start = coupled.key(MOBILE_BALANCE, private['start'])
+        graph = coupled.graph(MOBILE_BALANCE, start, private)
+        values = {node: coupled.torque(node, private) for node in graph}
+        if reachable:
+            assert {'op3', 'op4'} <= set(private['witness'])
+
+            def error(node):
+                return sum(map(abs, values[node]))
+
+            monotone = coupled.graph(MOBILE_BALANCE, start, private, error=error)
+            assert all(values[node] != (0, 0) or len(path) > private['min_len'] for node, path in monotone.items())
+        else:
+            assert (0, 0) not in values.values()
+            assert all(any(pair[index] == 0 for pair in values.values()) for index in (0, 1))
+            assert validate_unreachable_certificate(public_state=public, private_state=private)
+
+
+def test_coupled_smoothie_hides_units_and_checks_exact_goal():
+    seed = _first_seed(SMOOTHIE_MIX, reachable=True)
+    public, private = generate_balance_lab_task(seed=seed, difficulty=5, sub_kind=SMOOTHIE_MIX)
+    assert 'units' not in nested_keys(public)
+    assert 7 <= private['min_len'] <= 11
+    first = private['witness'][0]
+    result = transition_balance_action(
+        action_type='apply_op', public_state=public, private_state=private, client_action_id='hide-units', op_id=first,
+    )
+    assert result.accepted
+    assert 'units' not in nested_keys(result.public_state)
+    assert result.public_state['current_mix'] != public['current_mix']
