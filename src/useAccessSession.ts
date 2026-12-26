@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { request } from "./api/http";
 import { ApiError, api } from "./api";
 import {
   clearAccessSession,
@@ -40,6 +41,7 @@ export function useAccessSession() {
         signal: controller.signal,
       })
       .then((context) => {
+        if (controller.signal.aborted) return;
         const refreshed: AccessSession = {
           ...session,
           contest: context.contest,
@@ -92,7 +94,21 @@ export function useAccessSession() {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }
 
-  function logout() {
+  async function logout() {
+    if (session) {
+      try {
+        await request("/access/logout", {
+          method: "POST",
+          token: session.token,
+          keepalive: true,
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) {
+          window.alert("Сервер не подтвердил выход. Сеанс может оставаться активным до истечения срока действия.");
+        }
+      }
+    }
     clearAccessSession();
     setSession(null);
     window.history.pushState(null, "", "/");

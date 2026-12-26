@@ -369,7 +369,7 @@ def test_history_is_sent_to_provider(tmp_path):
         assert [message.content for message in second_request.history] == ['Первый', 'Идём дальше.']
 
 
-def test_organizer_export_contains_ai_transcript(tmp_path):
+def test_organizer_export_only_contains_ai_summary(tmp_path):
     application = create_app(_settings(tmp_path / 'ai-export.db'))
     application.state.ai_provider = FakeAssistantProvider(reply='Какие степени у вершин?')
     with TestClient(application) as client:
@@ -387,10 +387,10 @@ def test_organizer_export_contains_ai_transcript(tmp_path):
         )
         assert export.status_code == 200, export.text
         text = export.text
-        assert '--- AI TRANSCRIPT ---' in text
-        assert 'Правило про степени?' in text
-        assert 'Какие степени у вершин?' in text
-        assert 'prompt_version: sirius-assistant-socratic-v4' in text
+        assert '--- AI TRANSCRIPT ---' not in text
+        assert 'Правило про степени?' not in text
+        assert 'Какие степени у вершин?' not in text
+        assert 'prompt_version: sirius-assistant-socratic-v4' not in text
         assert '--- AI SUMMARY ---' in text
         assert 'ai_turns_completed: 1' in text
 

@@ -11,9 +11,9 @@ def test_production_disables_schema_creation_and_api_documentation(tmp_path, mon
     settings = Settings(
         environment='production',
         database_url=f'sqlite:///{database_path}',
-        organizer_code='test-admin',
-        security_secret='test-security-secret',
-        code_hmac_secret='test-code-secret',
+        organizer_code='test-admin-4G9m2yZ7',
+        security_secret='test-security-secret-ABCDEF0123456789',
+        code_hmac_secret='test-code-secret-0123456789ABCDEF',
     )
     app = create_app(settings)
 
@@ -30,30 +30,30 @@ def test_production_disables_schema_creation_and_api_documentation(tmp_path, mon
 
 
 @pytest.mark.parametrize('field', ['organizer_code', 'security_secret', 'code_hmac_secret'])
-@pytest.mark.parametrize('value', ['', '   ', 'replace-with-generated-value', None])
+@pytest.mark.parametrize('value', ['', '   ', 'abc', 'a' * 40, 'replace-with-generated-value', None])
 def test_production_rejects_unconfigured_secrets(field: str, value: str | None) -> None:
     settings = {
         'environment': ' Production ',
-        'organizer_code': 'test-admin',
-        'security_secret': 'test-security-secret',
-        'code_hmac_secret': 'test-code-secret',
+        'organizer_code': 'test-admin-4G9m2yZ7',
+        'security_secret': 'test-security-secret-ABCDEF0123456789',
+        'code_hmac_secret': 'test-code-secret-0123456789ABCDEF',
     }
     settings[field] = Settings.model_fields[field].default if value is None else value
 
     with pytest.raises(ValidationError, match=field) as error:
         Settings(_env_file=None, **settings)
 
-    assert 'test-security-secret' not in str(error.value)
-    assert 'test-code-secret' not in str(error.value)
+    assert 'test-security-secret-ABCDEF0123456789' not in str(error.value)
+    assert 'test-code-secret-0123456789ABCDEF' not in str(error.value)
 
 
 def test_production_environment_is_normalized() -> None:
     settings = Settings(
         _env_file=None,
         environment=' Production ',
-        organizer_code='test-admin',
-        security_secret='test-security-secret',
-        code_hmac_secret='test-code-secret',
+        organizer_code='test-admin-4G9m2yZ7',
+        security_secret='test-security-secret-ABCDEF0123456789',
+        code_hmac_secret='test-code-secret-0123456789ABCDEF',
     )
 
     assert settings.environment == 'production'

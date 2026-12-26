@@ -47,6 +47,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_production else '/openapi.json',
     )
 
+    @application.middleware('http')
+    async def protect_api_responses(request: Request, call_next):
+        response = await call_next(request)
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
+
     @application.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError) -> Response:
         # Не возвращаем введённые коды и другие исходные данные в сообщении об ошибке.

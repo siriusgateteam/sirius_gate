@@ -19,7 +19,11 @@ def dispatch(request):
     method = request['method']
     if method == 'validate':
         loaded, report = load_plugin_source(
-            source, source_name=name, timeout_seconds=request['timeout'], raise_on_error=False
+            source,
+            source_name=name,
+            timeout_seconds=request['timeout'],
+            seeds_per_level=request['args'][0],
+            raise_on_error=False,
         )
         return {'meta': asdict(loaded.meta) if loaded else None, 'report': asdict(report)}
 

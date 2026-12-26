@@ -1,4 +1,4 @@
-from urllib.parse import quote
+import logging
 
 from fastapi import APIRouter, Body, Response, status
 from sqlalchemy import select
@@ -210,21 +210,13 @@ def _enrollment_telemetry(session: Session, contest: Contest, enrollment: Enroll
 def _attachment(
     content: str, media_type: str, enrollment: Enrollment, prefix: str, extension: str
 ) -> Response:
-    """File download named after the participant, with an ASCII fallback name."""
-
-    label = ''.join(
-        character
-        for character in enrollment.participant.external_ref.strip()[:32]
-        if character not in {'/', '\\'} and ord(character) >= 32
-    ).strip()
-    filename = f'{prefix}-{enrollment.contest_id}-{enrollment.id}.{extension}'
-    preferred = f'{prefix}-{label}-{enrollment.id}.{extension}' if label else filename
+    filename = f'{prefix}-{enrollment.id}.{extension}'
+    logging.getLogger('uvicorn.error').info('Organizer export %s enrollment=%s', prefix, enrollment.id)
     return Response(
         content=content,
         media_type=media_type,
         headers={
-            'Content-Disposition': f'attachment; filename="{filename}"; '
-            f"filename*=UTF-8''{quote(preferred, safe='')}",
+            'Content-Disposition': f'attachment; filename="{filename}"',
             'Cache-Control': NO_STORE,
             'X-Content-Type-Options': 'nosniff',
         },
@@ -258,16 +250,13 @@ def download_enrollment_telemetry_summary(
         )
     contest = get_contest_or_404(session, contest_id)
     enrollment = _get_enrollment_or_404(session, contest_id, enrollment_id)
-    participant = enrollment.participant
     try:
         content = generate_telemetry_markdown(
             settings=settings,
             provider=ai_provider,
             telemetry=_enrollment_telemetry(session, contest, enrollment),
-            contest_title=contest.title,
-            participant_label=participant.display_name.strip()
-            or participant.external_ref.strip()
-            or enrollment.id,
+            contest_title='Контест',
+            participant_label='Участник',
         )
     except ProviderError as error:
         timeout = error.code == 'AI_PROVIDER_TIMEOUT'

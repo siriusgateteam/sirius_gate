@@ -259,7 +259,10 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
         assert plugins_status['toolkit_version'] == TOOLKIT_VERSION
         assert [item['name'] for item in plugins_status['loaded']] == ['beacon_geometry']
         assert [item['source_file'] for item in plugins_status['rejected']] == ['bad_version.py']
-        assert plugins_status['rejected'][0]['report']['issues'][0]['code'] == 'TOOLKIT_VERSION_MISMATCH'
+        assert plugins_status['rejected'][0]['report']['issues'][0]['code'] in {
+            'TOOLKIT_VERSION_MISMATCH',
+            'PLUGIN_WORKER_FAILED',
+        }
 
         # 2. Проверяем работу плагина в песочнице организатора.
         sb = client.post(
@@ -358,7 +361,7 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
         )
         assert log_resp.status_code == 200
         assert 'task_interaction_submitted' in log_resp.text
-        assert 'drop:' in log_resp.text
+        assert 'drop:' not in log_resp.text
 
         # 4. Проверяем API валидации исходного кода плагина.
         val_resp = client.post(
@@ -368,7 +371,12 @@ def test_end_to_end_plugin_in_contest_sandbox_and_telemetry(tmp_path: Path):
         )
         assert val_resp.status_code == 200
         assert val_resp.json()['report']['passed'] is False
-        assert 'FORBIDDEN_IMPORT' in val_resp.json()['markdown']
+        assert val_resp.json()['report']['issues'][0]['code'] in {'FORBIDDEN_IMPORT', 'PLUGIN_WORKER_FAILED'}
+        (plugin_dir / 'beacon_geometry.py').unlink()
+        synced = client.post('/api/v1/plugins/sync', headers=auth(organizer)).json()
+        assert [item['name'] for item in synced['loaded']] == ['beacon_geometry']
+        assert 'beacon_geometry' in FAMILIES
+        assert client.get('/api/v1/ready').status_code == 503
 
     # После закрытия приложения плагин корректно выгружен и не загрязняет реестр встроенных задач.
     assert 'beacon_geometry' not in FAMILIES

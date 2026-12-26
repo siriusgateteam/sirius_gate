@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from .config import Settings
-from .models import AccessCode, AccessCodeStatus, Enrollment, EnrollmentStatus
+from .models import AccessCode, AccessCodeStatus, Enrollment, EnrollmentStatus, RevokedToken
 from .security import InvalidTokenError, decode_bearer_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -36,11 +36,17 @@ AiProviderDependency = Annotated[Any, Depends(get_ai_provider)]
 CredentialsDependency = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)]
 
 
-def get_token_claims(credentials: CredentialsDependency, settings: SettingsDependency) -> dict[str, Any]:
+def get_token_claims(
+    credentials: CredentialsDependency, settings: SettingsDependency, session: SessionDependency
+) -> dict[str, Any]:
     if credentials is None or credentials.scheme.lower() != 'bearer':
         raise api_error(status.HTTP_401_UNAUTHORIZED, 'AUTHENTICATION_REQUIRED', 'Необходим Bearer-токен.')
     try:
-        return decode_bearer_token(credentials.credentials, settings)
+        claims = decode_bearer_token(credentials.credentials, settings)
+        jti = claims.get('jti')
+        if not isinstance(jti, str) or not jti or session.get(RevokedToken, jti) is not None:
+            raise InvalidTokenError('Invalid or revoked session')
+        return claims
     except InvalidTokenError as error:
         raise api_error(
             status.HTTP_401_UNAUTHORIZED, 'INVALID_TOKEN', 'Токен недействителен или истёк.'

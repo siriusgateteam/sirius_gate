@@ -12,7 +12,8 @@ import json
 import sys
 from pathlib import Path
 
-from .validator import validate_plugin_file
+from .bundled import is_bundled
+from .process_runner import MAX_SOURCE, load_process_plugin
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,8 +32,18 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == 'check':
-        report = validate_plugin_file(
-            args.plugin_file, timeout_seconds=args.timeout, seeds_per_level=max(1, args.seeds)
+        if not 0.1 <= args.timeout <= 30 or not 1 <= args.seeds <= 100:
+            parser.error('Invalid timeout or seed count')
+        if args.plugin_file.is_symlink() or not args.plugin_file.is_file():
+            parser.error('Expected a regular plugin file')
+        with args.plugin_file.open('rb') as stream:
+            data = stream.read(MAX_SOURCE + 1)
+        if len(data) > MAX_SOURCE:
+            parser.error('Plugin source exceeds the size limit')
+        source = data.decode('utf-8')
+        name = args.plugin_file.name
+        _, report = load_process_plugin(
+            source, name, args.timeout, isolated=not is_bundled(source, name), seeds=args.seeds
         )
         markdown = report.to_markdown()
         print(markdown)

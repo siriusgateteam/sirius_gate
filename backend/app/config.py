@@ -66,6 +66,11 @@ class Settings(BaseSettings):
             normalized = value.strip().casefold()
             if not normalized or normalized == default.casefold() or normalized.startswith('replace-'):
                 raise ValueError(f'{name} must be changed before starting in production')
+            minimum = 16 if name == 'organizer_code' else 32
+            if len(normalized) < minimum or len(set(normalized)) < 8 or any(c.isspace() for c in value):
+                raise ValueError(f'{name} requires at least {minimum} characters and 8 distinct symbols')
+            if name == 'organizer_code' and len(value.upper()) > 80:
+                raise ValueError('organizer_code exceeds the login length limit')
         if len({value.strip().casefold() for _, value, _ in secrets}) != len(secrets):
             raise ValueError('Production credentials and secrets must be distinct')
         return self

@@ -537,9 +537,9 @@ def test_organizer_export_auth_isolation_and_no_attempts(tmp_path):
         assert exported.headers['cache-control'] == 'private, no-store'
         assert exported.headers['x-content-type-options'] == 'nosniff'
         assert exported.headers['content-disposition'].startswith('attachment; filename="sirius-telemetry-')
-        assert "filename*=UTF-8''sirius-telemetry-empty-001-" in exported.headers['content-disposition']
+        assert 'empty-001' not in exported.headers['content-disposition']
         assert exported.headers['access-control-expose-headers'] == 'Content-Disposition'
-        assert 'participant_display_name: Участник без попытки' in exported.text
+        assert 'participant_display_name: Участник без попытки' not in exported.text
         assert 'attempt_count: 0' in exported.text
         assert '=== NO ATTEMPTS ===' in exported.text
 
@@ -549,7 +549,7 @@ def test_organizer_export_auth_isolation_and_no_attempts(tmp_path):
         assert preflight.status_code == 200
 
 
-def test_export_preserves_unicode_and_reports_time_segments(tmp_path):
+def test_export_excludes_free_text_and_reports_time_segments(tmp_path):
     application = create_app(settings(tmp_path / 'timed-export.db'))
     with TestClient(application) as client:
         organizer = organizer_token(client)
@@ -608,10 +608,10 @@ def test_export_preserves_unicode_and_reports_time_segments(tmp_path):
             headers=auth(organizer),
         )
         assert exported.status_code == 200
-        assert 'contest_title: Телеметрия: Юникод' in exported.text
-        assert 'participant_display_name: Алёна 🧠' in exported.text
+        assert 'contest_title: Телеметрия: Юникод' not in exported.text
+        assert 'participant_display_name: Алёна 🧠' not in exported.text
         assert f'--- TASK ordinal={task["ordinal"]} ---' in exported.text
-        assert 'current_public_state:' in exported.text
+        assert 'current_public_state:' not in exported.text
         client_line = next(line for line in exported.text.splitlines() if 'type=client_chat_paste' in line)
         assert 'seq=000003' in client_line
         assert 't+attempt=5250ms' in client_line
@@ -621,8 +621,8 @@ def test_export_preserves_unicode_and_reports_time_segments(tmp_path):
         assert 'client_seq=7' in client_line
         assert f'task_ordinal={task["ordinal"]}' in client_line
         assert 't+task=3250ms' in client_line
-        assert 'Привет, мир 👋\\nвторая строка' in client_line
-        assert '\\u2028seq=999999 | type=forged' in client_line
+        assert 'Привет, мир' not in exported.text
+        assert 'type=forged' not in exported.text
         assert '\u2028' not in exported.text
         assert '\\u041f' not in client_line
         assert str(attempt_seed) not in exported.text
@@ -754,4 +754,4 @@ def test_export_survives_and_marks_tasks_of_retired_families(tmp_path):
         assert export.status_code == 200
         assert 'family: chess960 (retired)' in export.text
         assert 'family: dice_chess\n' in export.text
-        assert '"family":"chess960"' in export.text
+        assert '"family":"chess960"' not in export.text

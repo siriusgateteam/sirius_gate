@@ -47,5 +47,6 @@ def test_organizer_can_download_ai_processed_markdown(tmp_path):
     assert len(fake.requests) == 1
     request = fake.requests[0]
     assert 'SIRIUS GATE PARTICIPANT TELEMETRY' in request.context_text
-    assert 'participant_display_name: Участник 1' in request.context_text
+    assert 'Участник 1' not in request.context_text
+    assert 'pilot-01' not in request.context_text
     assert 'Не давай рекомендацию о' in request.system_prompt

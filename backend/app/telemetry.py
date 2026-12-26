@@ -17,7 +17,7 @@ from .models import (
 )
 from .tasks import FAMILIES
 
-TELEMETRY_FORMAT_VERSION = '1'
+TELEMETRY_FORMAT_VERSION = '2'
 REDACTED_VALUE = '[REDACTED]'
 SENSITIVE_TEXT = re.compile(
     r"""(?ix)
@@ -29,22 +29,6 @@ SENSITIVE_TEXT = re.compile(
     |\b(?:password|пароль|secret|token|api[_-]?key|access[_-]?code|код\s+доступа)
         ["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)
     """
-)
-
-SENSITIVE_PAYLOAD_KEYS = frozenset(
-    {
-        'access_code',
-        'access_token',
-        'authorization',
-        'code',
-        'code_hmac_secret',
-        'cohort_seed',
-        'lookup_hash',
-        'private_state',
-        'security_secret',
-        'seed',
-        'token',
-    }
 )
 
 
@@ -59,7 +43,7 @@ def _utc_text(value: datetime | None) -> str:
 
 
 def _header_text(value: object) -> str:
-    return ' '.join(str(value).splitlines())
+    return _redact_text(' '.join(str(value).splitlines()))
 
 
 def _elapsed_ms(later: datetime, earlier: datetime) -> int:
@@ -72,22 +56,10 @@ def _duration_text(started_at: datetime, finished_at: datetime | None) -> str:
     return f'{_elapsed_ms(finished_at, started_at)}ms'
 
 
-def _redact_payload(value: object) -> object:
-    if isinstance(value, dict):
-        return {
-            str(key): (
-                REDACTED_VALUE if str(key).casefold() in SENSITIVE_PAYLOAD_KEYS else _redact_payload(child)
-            )
-            for key, child in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact_payload(child) for child in value]
-    return _redact_text(value) if isinstance(value, str) else value
-
-
-def _payload_text(value: object) -> str:
-    encoded = json.dumps(_redact_payload(value), ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-    return encoded.replace('\u0085', '\\u0085').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
+def _payload_text(value: dict) -> str:
+    # Only export typed metrics. Keys and free-form values may contain personal data.
+    metrics = {key: value[key] for key in ('correct', 'accepted') if isinstance(value.get(key), bool)}
+    return json.dumps(metrics, sort_keys=True) if metrics else REDACTED_VALUE
 
 
 def _family_text(family: object) -> str:
@@ -150,27 +122,17 @@ def _task_lines(task: TaskInstance) -> list[str]:
         f'created_at_utc: {_utc_text(task.created_at)}',
         f'completed_at_utc: {_utc_text(task.completed_at)}',
         f'duration: {_duration_text(task.created_at, task.completed_at)}',
-        f'current_public_state: {_payload_text(task.public_state)}',
     ]
 
 
-def _indent_block(text: str) -> list[str]:
-    return [f'  {line}' for line in _redact_text(text).splitlines()] or ['  (пусто)']
-
-
-def _ai_transcript_lines(attempt: Attempt, tasks: list[TaskInstance]) -> list[str]:
-    """Masked dialogue transcript plus usage totals (ТЗ Alice AI §19)."""
-
+def _ai_summary_lines(tasks: list[TaskInstance]) -> list[str]:
+    """Export aggregate usage without messages or provider-specific identifiers."""
     turns: list[tuple[TaskInstance, AiTurn]] = []
     for task in tasks:
         for turn in sorted(task.ai_turns, key=lambda item: item.sequence):
             turns.append((task, turn))
     turns.sort(key=lambda pair: (pair[1].created_at, pair[1].sequence))
-    lines = ['--- AI TRANSCRIPT ---']
-    if not turns:
-        lines.append('(no ai turns)')
-        return lines
-
+    lines: list[str] = []
     completed = 0
     failed = 0
     total_input = 0
@@ -179,27 +141,10 @@ def _ai_transcript_lines(attempt: Attempt, tasks: list[TaskInstance]) -> list[st
     tasks_with_ai: set[str] = set()
     for task, turn in turns:
         tasks_with_ai.add(task.id)
-        lines.append('')
-        lines.append(f'[{_utc_text(turn.created_at)}] TASK {task.ordinal} / USER')
-        lines.extend(_indent_block(turn.user_message))
         if turn.status == AiTurnStatus.COMPLETED:
             completed += 1
-            lines.append(f'[{_utc_text(turn.completed_at)}] TASK {task.ordinal} / ALICE AI')
-            lines.extend(_indent_block(turn.assistant_message or ''))
         else:
             failed += 1
-            lines.append(
-                f'[{_utc_text(turn.completed_at)}] TASK {task.ordinal} / {turn.status.value.upper()}'
-            )
-        lines.append(f'  model: {_header_text(turn.model_version or turn.model_uri)}')
-        lines.append(f'  latency_ms: {turn.latency_ms if turn.latency_ms is not None else "-"}')
-        lines.append(f'  input_tokens: {turn.input_tokens if turn.input_tokens is not None else "-"}')
-        lines.append(f'  output_tokens: {turn.output_tokens if turn.output_tokens is not None else "-"}')
-        lines.append(f'  prompt_version: {_header_text(turn.prompt_version)}')
-        lines.append(f'  context_hash: {turn.public_context_hash}')
-        lines.append(f'  status: {turn.status.value}')
-        if turn.error_code:
-            lines.append(f'  error_code: {_header_text(turn.error_code)}')
         total_input += turn.input_tokens or 0
         total_output += turn.output_tokens or 0
         if turn.latency_ms is not None:
@@ -285,7 +230,7 @@ def _event_line(
             f'task_id={event.task_instance_id or "-"}',
             f't+task={task_elapsed}',
             f'type={_header_text(event.event_type)}',
-            f'payload={_payload_text(event.payload)}',
+            f'payload={_payload_text(event_payload)}',
         )
     )
 
@@ -314,7 +259,7 @@ def _attempt_lines(attempt: Attempt) -> list[str]:
         *_task_section_lines(tasks),
         *_learning_slope_lines(tasks),
         '',
-        *_ai_transcript_lines(attempt, tasks),
+        *_ai_summary_lines(tasks),
         '',
         *_event_timeline_lines(attempt, events, tasks),
     ]
@@ -323,18 +268,13 @@ def _attempt_lines(attempt: Attempt) -> list[str]:
 def format_enrollment_telemetry(
     *, contest: Contest, enrollment: Enrollment, attempts: list[Attempt], generated_at: datetime | None = None
 ) -> str:
-    participant = enrollment.participant
     ordered_attempts = sorted(attempts, key=lambda attempt: (attempt.number, attempt.id))
     lines = [
         'SIRIUS GATE PARTICIPANT TELEMETRY',
         f'format_version: {TELEMETRY_FORMAT_VERSION}',
         f'generated_at_utc: {_utc_text(generated_at or utc_now())}',
         f'contest_id: {contest.id}',
-        f'contest_title: {_header_text(contest.title)}',
         f'enrollment_id: {enrollment.id}',
-        f'participant_id: {participant.id}',
-        f'participant_external_ref: {_header_text(participant.external_ref)}',
-        f'participant_display_name: {_header_text(participant.display_name)}',
         f'attempt_count: {len(ordered_attempts)}',
         '',
     ]

@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import logging
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from app.task_support.family import FamilyCard, State, TaskFamily, Transition, Variant
@@ -25,6 +26,7 @@ from sirius_gate_toolkit import (
     make_rng,
     run_with_timeout,
 )
+from sirius_gate_toolkit.bundled import is_bundled
 from sirius_gate_toolkit.process_runner import MAX_SOURCE, ProcessPlugin, load_process_plugin, rejected
 
 logger = logging.getLogger(__name__)
@@ -240,13 +242,22 @@ class PluginManager:
         self.plugins_dir = Path(plugins_dir).resolve() if plugins_dir else None
         self.timeout_seconds = timeout_seconds
         self.isolated = isolated
+        self._lock = RLock()
         self.loaded: dict[str, LoadedPlugin] = {}
         self.rejected: dict[str, PluginValidationReport] = {}
 
     def sync_directory(self) -> dict[str, Any]:
         """Просканировать каталог плагинов, проверить и подключить совместимые."""
-        self.unload_all()
-        if self.plugins_dir is None or not self.plugins_dir.is_dir():
+        with self._lock:
+            return self._sync_directory()
+
+    def _sync_directory(self) -> dict[str, Any]:
+        candidates = {}
+        failures = {}
+        if self.plugins_dir is None:
+            return self.status()
+        if not self.plugins_dir.is_dir():
+            self.rejected = {'directory': rejected('directory', 'Plugin directory unavailable')[1]}
             return self.status()
 
         for file_path in sorted(self.plugins_dir.glob('*.py')):
@@ -263,20 +274,34 @@ class PluginManager:
             except (OSError, ValueError) as error:
                 loaded, report = rejected(file_path.name, str(error))
             if loaded is None or not report.passed:
-                self.rejected[file_path.name] = report
+                failures[file_path.name] = report
                 logger.warning(
                     'Плагин %s отклонён при подключении: %s',
                     file_path.name,
                     report.errors[0].message if report.errors else 'unknown error',
                 )
                 continue
-            if loaded.meta.name in BUILTIN_FAMILIES or loaded.meta.name in self.loaded:
+            if loaded.meta.name in BUILTIN_FAMILIES or loaded.meta.name in candidates:
                 logger.warning('Конфликт имени плагина %s (%s)', loaded.meta.name, file_path.name)
-                self.rejected[file_path.name] = report
+                failures[file_path.name] = rejected(file_path.name, 'Duplicate family name')[1]
                 continue
-            family = plugin_to_family(loaded, timeout_seconds=self.timeout_seconds)
+            candidates[loaded.meta.name] = loaded
+
+        for key, previous in self.loaded.items():
+            current = candidates.get(key)
+            if current is None or current.plugin.source != previous.plugin.source:
+                failures[key] = rejected(
+                    key, 'Active plugin changed or missing. Keeping the current set until restart.'
+                )[1]
+        self.rejected = failures
+        if failures and self.loaded:
+            return self.status()
+        families = [
+            plugin_to_family(item, timeout_seconds=self.timeout_seconds) for item in candidates.values()
+        ]
+        for family in families:
             register_family(family)
-            self.loaded[loaded.meta.name] = loaded
+            loaded = candidates[family.key]
             logger.info(
                 'Подключён плагин %s v%s (SiriusGate Toolkit %s)',
                 loaded.meta.name,
@@ -284,10 +309,12 @@ class PluginManager:
                 loaded.meta.toolkit_version,
             )
 
+        self.loaded = candidates
         return self.status()
 
     def validate_source(self, source: str, name: str, path: Path | None = None):
-        return load_process_plugin(source, name, self.timeout_seconds, self.isolated, path)
+        isolated = self.isolated or path is None or not is_bundled(source, name)
+        return load_process_plugin(source, name, self.timeout_seconds, isolated, path)
 
     def unload_all(self) -> None:
         """Снять с регистрации все плагины, подключённые этим менеджером."""

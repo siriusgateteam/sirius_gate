@@ -43,7 +43,7 @@ class ProcessPlugin:
             return [sys._base_executable, '-I', '-S', '-B', str(toolkit / 'worker.py')]
         sandbox = shutil.which('bwrap') if sys.platform.startswith('linux') else None
         if sandbox is None:
-            raise RuntimeError('Production plugin execution requires Linux and Bubblewrap.')
+            raise RuntimeError('External plugin execution requires Linux and Bubblewrap.')
         interpreter = Path(sys._base_executable).resolve()
         command = [
             sandbox,
@@ -152,12 +152,12 @@ class ProcessPlugin:
         return self.call('debug_details', private)
 
 
-def load_process_plugin(source, name, timeout, isolated, path=None):
+def load_process_plugin(source, name, timeout, isolated, path=None, *, seeds=2):
     if len(source.encode('utf-8')) > MAX_SOURCE:
         return rejected(name, 'Plugin source exceeds the size limit.')
     plugin = ProcessPlugin(source, name, timeout, isolated)
     try:
-        result = plugin.call('validate')
+        result = plugin.call('validate', seeds)
     except (RuntimeError, ValueError, OSError, PluginTimeoutError) as error:
         return rejected(name, str(error))
     report_fields = result['report']

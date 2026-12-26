@@ -80,3 +80,45 @@ def test_production_worker_fails_closed_without_sandbox(monkeypatch):
     loaded, report = load_process_plugin('pass', 'test.py', 1, True)
     assert loaded is None
     assert report.errors[0].code == 'PLUGIN_WORKER_FAILED'
+
+
+def test_shared_login_quota_and_revocation_survive_restart(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        environment='development',
+        database_url=f'sqlite:///{tmp_path / "shared.db"}',
+        access_redeem_limit=1,
+    )
+    path = '/api/v1/access/redeem'
+    with TestClient(create_app(settings)) as first, TestClient(create_app(settings)) as second:
+
+        def login():
+            response = first.post(path, json={'code': settings.organizer_code})
+            assert response.headers['cache-control'] == 'private, no-store'
+            return {'Authorization': 'Bearer ' + response.json()['access_token']}
+
+        old, other = login(), login()
+        assert first.post('/api/v1/access/logout', headers=old).status_code == 204
+        assert second.get('/api/v1/contests', headers=old).status_code == 401
+        assert second.get('/api/v1/contests', headers=other).status_code == 200
+        assert first.post(path, json={'code': 'bad'}).status_code == 401
+        assert second.post(path, json={'code': 'bad'}).status_code == 429
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get('/api/v1/contests', headers=old).status_code == 401
+        assert restarted.post(path, json={'code': 'bad'}).status_code == 429
+
+
+def test_external_plugins_require_isolation_in_development_and_cli(monkeypatch, tmp_path):
+    from app.toolkit_bridge import PluginManager
+    from sirius_gate_toolkit.cli import main
+
+    monkeypatch.setattr('sirius_gate_toolkit.process_runner.shutil.which', lambda _: None)
+    source = 'pass'
+    path = tmp_path / 'mirror_lab.py'
+    path.write_text(source)
+    manager = PluginManager(tmp_path, isolated=False)
+    for origin in (None, path):
+        loaded, report = manager.validate_source(source, path.name, origin)
+        assert loaded is None
+        assert report.errors[0].code == 'PLUGIN_WORKER_FAILED'
+    assert main(['check', str(path)]) == 1
